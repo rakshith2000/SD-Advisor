@@ -550,6 +550,14 @@ class TestCharts:
         assert 'data-chart-details=' in svg
         assert '<title>' not in svg
 
+    def test_line_and_vertical_bar_marks_have_no_native_title_popups(self):
+        line = str(charts.line_chart(['A', 'B'],
+                                     [{'name': 'Aged', 'values': [2, 3]}]))
+        bars = str(charts.bar_chart(['A', 'B'],
+                                    [{'name': 'New', 'values': [1, 2]}]))
+        assert 'data-chart-tooltip=' in line and '<title>' not in line
+        assert 'data-chart-tooltip=' in bars and '<title>' not in bars
+
     def test_chart_cursor_does_not_show_help_question_mark(self):
         css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
         assert 'cursor: help' not in css and 'cursor:help' not in css
@@ -630,11 +638,22 @@ class TestCharts:
                   for rect in marks]
         assert widths and max(widths) <= charts.BAR_MAX + 0.5
 
-    def test_a_line_point_has_a_hit_target_bigger_than_the_line(self):
-        """A 2px line is impossible to hover."""
-        svg = str(charts.line_chart(['a', 'b'],
-                                    [{'name': 'x', 'values': [1, 2]}]))
-        assert 'r="9" fill="transparent"' in svg
+    def test_line_period_hit_bands_cover_plot_and_meet_at_midpoints(self):
+        svg = str(charts.line_chart(
+            ['a', 'b', 'c'], [{'name': 'x', 'values': [1, 2, 1]}]))
+        marks = [dict(re.findall(r'(?:^|\s)(x|y|width|height|data-chart-index)="([^"]+)"',
+                                 attrs))
+                 for attrs in re.findall(
+                     r'<rect class="chart-line-period-hit"([^>]*)/>', svg)]
+        assert len(marks) == 3
+        assert [mark['data-chart-index'] for mark in marks] == ['0', '1', '2']
+        assert all(float(mark['y']) == 16 for mark in marks)
+        assert all(float(mark['height']) == 176 for mark in marks)
+        assert float(marks[0]['x']) == 46
+        for left, right in zip(marks, marks[1:]):
+            assert (float(left['x']) + float(left['width'])
+                    == float(right['x']))
+        assert float(marks[-1]['x']) + float(marks[-1]['width']) == 620
 
     def test_a_sparkline_needs_two_points(self):
         assert str(charts.sparkline([1])) == ''

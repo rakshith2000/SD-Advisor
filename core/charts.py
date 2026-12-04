@@ -9,9 +9,10 @@ inline SVG in the response, which means:
   * they theme themselves - every colour is a CSS custom property, so dark
     mode is the same markup against different variables rather than a second
     rendering path that can drift out of step
-  * a screen reader hears one chart with a summary rather than a pile of
-    shapes: every chart carries role, title and desc, and every mark carries
-    a <title>, which browsers also surface as a native hover tooltip
+    * a screen reader hears one chart with a summary rather than a pile of
+        shapes: every chart carries a role, accessible name and description
+    * chart marks expose structured hover data to the shared page tooltip,
+        without triggering browser-native title popups
 
 The mark specs are fixed and deliberate. Bars cap at 26px with a rounded
 data-end and a 2px gap in the surface colour between neighbours; lines are
@@ -265,31 +266,35 @@ def line_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                      f'stroke-width="{LINE_W}" stroke-linejoin="round" '
                      f'stroke-linecap="round"/>')
 
-        # A 2px line is impossible to hover, so each point gets an invisible
-        # target big enough to actually hit.
-        for i, x, y, value in points:
-            label = labels[i] if i < len(labels) else ''
-            periods = entry.get('periods') or labels
-            period = periods[i] if i < len(periods) else label
-            title = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
-            details = _series_details(series, i, suffix)
-            attributes = _mark_attributes(
-                label, entry.get('drilldown'), period=str(period),
-                series=entry['name'], details=details, index=i,
-                axis_x=px(i), label=label)
-            parts.append(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="9" fill="transparent"'
-                f'{attributes}/>')
-
         i, x, y, value = points[-1]
         label = labels[i] if i < len(labels) else ''
-        tooltip = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
         parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{MARKER_R}" '
                      f'fill="{colour}" stroke="{SURFACE}" '
                      f'pointer-events="none" '
                      f'stroke-width="{RING}"/>')
         parts.append(_text(x - 9, y - 14, fmt(value, suffix),
                            12, INK, 'end', '700'))
+
+    # Each date owns the horizontal interval halfway to its neighbours.
+    # The hit area covers the complete plot height, so hover follows the
+    # nearest date even when the pointer is not directly on the line.
+    chart_drilldown = next((entry.get('drilldown') for entry in series
+                            if entry.get('drilldown')), None)
+    periods = series[0].get('periods') or labels
+    for index, label in enumerate(labels):
+        x = px(index)
+        left = pad_l if index == 0 else (px(index - 1) + x) / 2
+        right = (pad_l + plot_w if index == len(labels) - 1
+                 else (x + px(index + 1)) / 2)
+        period = periods[index] if index < len(periods) else label
+        attributes = _mark_attributes(
+            label, chart_drilldown, period=str(period), details=(
+                _series_details(series, index, suffix)), index=index,
+            axis_x=x, label=label)
+        parts.append(
+            f'<rect class="chart-line-period-hit" x="{left:.1f}" '
+            f'y="{pad_t}" width="{max(right - left, 1):.1f}" '
+            f'height="{plot_h:.1f}" fill="transparent"{attributes}/>')
 
     step = max(1, (len(labels) - 1) // 4 or 1)
     shown = list(range(0, len(labels), step))
@@ -404,7 +409,6 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                 colour = entry.get('colour') or RAMP[depth % len(RAMP)]
                 periods = entry.get('periods') or labels
                 period = periods[index] if index < len(periods) else label
-                title = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
                 details = _series_details(series, index, suffix, ramp=True)
                 attributes = _mark_attributes(
                     label, entry.get('drilldown'), period=str(period),
@@ -427,7 +431,6 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                 x = centre - group_w / 2 + depth * (bar_w + GAP)
                 periods = entry.get('periods') or labels
                 period = periods[index] if index < len(periods) else label
-                title = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
                 details = _series_details(series, index, suffix)
                 attributes = _mark_attributes(
                     label, entry.get('drilldown'), period=str(period),
