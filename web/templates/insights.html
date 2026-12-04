@@ -97,15 +97,68 @@
 {% if data.tiles %}
 <div class="tiles insights-tiles">
   {% for item in data.tiles %}
+  {% if section == 'operations' and item.metric %}
+  <button class="tile insight-drilldown {{ ('is-' ~ item.tone) if item.tone }}"
+          type="button" data-insight-metric="{{ item.metric }}"
+          data-insight-label="{{ item.label }}"
+          data-insight-group="{{ request.query_params.get('group') or '' }}"
+          aria-haspopup="dialog" aria-controls="insight-ticket-dialog">
+  {% else %}
   <div class="tile {{ ('is-' ~ item.tone) if item.tone }}">
+  {% endif %}
     <div class="label">{{ item.label }}</div>
     <div class="value">{{ item.value }}</div>
     {% if item.spark %}<div class="tile-spark">{{ item.spark }}</div>{% endif %}
     {# The note is why the colour is not carrying the state on its own. #}
     {% if item.note %}<div class="note">{{ item.note }}</div>{% endif %}
+  {% if section == 'operations' and item.metric %}
+  </button>
+  {% else %}
   </div>
+  {% endif %}
   {% endfor %}
 </div>
+{% endif %}
+
+{% if section == 'operations' %}
+<dialog class="insight-ticket-dialog" id="insight-ticket-dialog"
+        aria-labelledby="insight-ticket-title">
+  <div class="insight-ticket-dialog-head">
+    <div>
+      <h2 id="insight-ticket-title">Tickets</h2>
+      <p class="sub" id="insight-ticket-count"></p>
+    </div>
+    <div class="insight-ticket-dialog-actions">
+      <a class="btn small" id="insight-ticket-export" href="#" hidden>Export Excel</a>
+      <button class="insight-ticket-close" id="insight-ticket-close" type="button"
+              aria-label="Close tickets" title="Close">&times;</button>
+    </div>
+  </div>
+  <div class="insight-ticket-dialog-body" aria-busy="false">
+    <p class="insight-ticket-status" id="insight-ticket-status" role="status"
+       aria-live="polite">Select an Operations tile.</p>
+    <div class="insight-ticket-table-wrap" id="insight-ticket-table-wrap" hidden>
+      <table class="data">
+        <thead>
+          <tr>
+            <th>Incident</th>
+            <th>Short description</th>
+            <th>Assignment group</th>
+            <th>Assigned to</th>
+            <th>State</th>
+            <th>Age</th>
+            <th>Idle</th>
+            <th class="num">Score</th>
+            <th>Pending action</th>
+            <th>SLA</th>
+            <th>Suggested step</th>
+          </tr>
+        </thead>
+        <tbody id="insight-ticket-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</dialog>
 {% endif %}
 
 <div class="panel-grid">
@@ -194,5 +247,108 @@
     else { box.removeAttribute('hidden'); }
     button.setAttribute('aria-expanded', open ? 'false' : 'true');
   }
+
+  (function () {
+    var dialog = document.getElementById('insight-ticket-dialog');
+    if (!dialog) { return; }
+
+    var title = document.getElementById('insight-ticket-title');
+    var count = document.getElementById('insight-ticket-count');
+    var status = document.getElementById('insight-ticket-status');
+    var body = dialog.querySelector('.insight-ticket-dialog-body');
+    var tableWrap = document.getElementById('insight-ticket-table-wrap');
+    var tableBody = document.getElementById('insight-ticket-rows');
+    var exportLink = document.getElementById('insight-ticket-export');
+    var controller = null;
+
+    function appendCell(row, value, className) {
+      var cell = document.createElement('td');
+      if (className) { cell.className = className; }
+      cell.textContent = value === null || value === undefined || value === ''
+        ? '\u2014' : String(value);
+      row.appendChild(cell);
+    }
+
+    function renderRows(rows) {
+      tableBody.replaceChildren();
+      rows.forEach(function (ticket) {
+        var row = document.createElement('tr');
+        var incidentCell = document.createElement('td');
+        var link = document.createElement('a');
+        link.className = 'ticket-id';
+        link.href = '/ticket/' + encodeURIComponent(ticket.incident_number);
+        link.textContent = ticket.incident_number || '';
+        incidentCell.appendChild(link);
+        row.appendChild(incidentCell);
+        appendCell(row, ticket.short_description);
+        appendCell(row, ticket.assignment_group);
+        appendCell(row, ticket.assigned_to || 'Unassigned');
+        appendCell(row, ticket.state);
+        appendCell(row, ticket.age_display);
+        appendCell(row, ticket.idle_display);
+        appendCell(row, ticket.attention_score, 'num tnum');
+        appendCell(row, ticket.pending_action_owner_label);
+        appendCell(row, ticket.sla_breached ? 'Breached' : 'Not breached');
+        appendCell(row, ticket.action_label);
+        tableBody.appendChild(row);
+      });
+    }
+
+    document.querySelectorAll('[data-insight-metric]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        if (controller) { controller.abort(); }
+        controller = new AbortController();
+
+        var params = new URLSearchParams({metric: button.dataset.insightMetric});
+        if (button.dataset.insightGroup) {
+          params.set('group', button.dataset.insightGroup);
+        }
+
+        title.textContent = button.dataset.insightLabel || 'Tickets';
+        count.textContent = '';
+        status.textContent = 'Loading tickets...';
+        status.hidden = false;
+        tableWrap.hidden = true;
+        body.setAttribute('aria-busy', 'true');
+        exportLink.hidden = true;
+        exportLink.href = '/api/insights/operations/tickets/export.xlsx?' + params;
+        dialog.showModal();
+
+        fetch('/api/insights/operations/tickets?' + params, {
+          headers: {Accept: 'application/json'},
+          signal: controller.signal
+        }).then(function (response) {
+          if (!response.ok) { throw new Error('Ticket request failed'); }
+          return response.json();
+        }).then(function (rows) {
+          renderRows(rows);
+          count.textContent = rows.length + ' ticket' + (rows.length === 1 ? '' : 's');
+          status.textContent = rows.length ? '' : 'No tickets match this tile.';
+          status.hidden = rows.length > 0;
+          tableWrap.hidden = rows.length === 0;
+          exportLink.hidden = false;
+        }).catch(function (error) {
+          if (error.name !== 'AbortError') {
+            status.textContent = 'Could not load tickets. Please try again.';
+            status.hidden = false;
+          }
+        }).finally(function () {
+          body.setAttribute('aria-busy', 'false');
+        });
+      });
+    });
+
+    document.getElementById('insight-ticket-close').addEventListener('click', function () {
+      if (controller) { controller.abort(); }
+      dialog.close();
+    });
+    dialog.addEventListener('click', function (event) {
+      if (event.target === dialog) { dialog.close(); }
+    });
+    dialog.addEventListener('close', function () {
+      if (controller) { controller.abort(); }
+      body.setAttribute('aria-busy', 'false');
+    });
+  })();
 </script>
 {% endblock %}

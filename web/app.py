@@ -1160,6 +1160,55 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                       visible_groups=groups, no_scope=not groups,
                       data=data)
 
+    def operation_drilldown_rows(user: Dict[str, Any], metric: str,
+                                 group: Optional[str]):
+        if metric not in insights.OPERATION_TILE_LABELS:
+            raise HTTPException(status_code=400, detail='Unknown Operations tile')
+
+        groups = narrow_scope(user, group)
+        engine = insights.Insights(
+            ctx, groups, insights.parse_range(None, None, None))
+        rows = engine.operation_tickets(metric)
+        if engine._query_failed:
+            raise HTTPException(status_code=503,
+                                detail='Could not load Operations tickets')
+        return groups, [builder.decorate(row) for row in rows]
+
+    @app.get('/api/insights/operations/tickets')
+    def operation_tickets_api(metric: str, user: Dict[str, Any] = Depends(require_lead),
+                              group: Optional[str] = None):
+        _groups, rows = operation_drilldown_rows(user, metric, group)
+        return JSONResponse(json.loads(json.dumps(rows, default=str)))
+
+    @app.get('/api/insights/operations/tickets/export.xlsx')
+    def operation_tickets_export(metric: str,
+                                 user: Dict[str, Any] = Depends(require_lead),
+                                 group: Optional[str] = None):
+        groups, rows = operation_drilldown_rows(user, metric, group)
+        zone = tz_for(user)
+        context = {
+            'generated_at': format_dt(utc_now(), zone, '%d %b %Y %H:%M'),
+            'timezone': zone_abbreviation(zone),
+            'exported_by': user.get('full_name') or user['username'],
+            'filters_described': [
+                f"Operations tile: {insights.OPERATION_TILE_LABELS[metric]}",
+                f"Queues: {', '.join(groups) if groups else 'none in scope'}",
+            ],
+        }
+        try:
+            body = exporting.build_workbook(rows, [], context)
+        except exporting.ExportUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        name = exporting.filename(f'operations-{metric}', 'xlsx', group)
+        log.warning('%s exported %d Operations ticket row(s) for %s (%s)',
+                    user['username'], len(rows), metric,
+                    ', '.join(groups) or 'no groups in scope')
+        return Response(
+            content=body,
+            media_type='application/vnd.openxmlformats-officedocument.'
+                       'spreadsheetml.sheet',
+            headers={'Content-Disposition': f'attachment; filename="{name}"'})
+
     # -----------------------------------------------------------------
     # agents & accuracy
     # -----------------------------------------------------------------

@@ -278,6 +278,71 @@ class TestEverySectionBuilds:
         assert data['panels']
         assert data['failed'] is True
 
+
+class TestOperationsDrilldown:
+    def engine(self, rows=None, groups=('Service Desk',)):
+        db = RecordingDb(rows)
+        engine = Insights(Ctx(db), list(groups),
+                          parse_range('30d', None, None, TODAY))
+        return engine, db
+
+    def test_operations_tiles_have_stable_metric_keys(self):
+        engine, _db = self.engine(rows=[])
+        data = engine.operations()
+        assert [item['metric'] for item in data['tiles']] == list(
+            insights.OPERATION_TILE_LABELS)
+
+    def test_static_metrics_select_the_same_ticket_conditions(self):
+        rows = [
+            {'incident_number': 'INC0001',
+             'pending_action_owner': 'SERVICE_DESK', 'sla_breached': 1,
+             'risk_flags': ['PROLONGED_INACTIVITY'], 'assigned_to': ''},
+            {'incident_number': 'INC0002',
+             'pending_action_owner': 'CALLER', 'sla_breached': 0,
+             'risk_flags': '[]', 'assigned_to': 'Asha Rao'},
+        ]
+        engine, _db = self.engine()
+        expected = {
+            'aged': ['INC0001', 'INC0002'],
+            'team_owned': ['INC0001'],
+            'sla_breached': ['INC0001'],
+            'prolonged_inactivity': ['INC0001'],
+            'unassigned': ['INC0001'],
+        }
+        for metric, numbers in expected.items():
+            selected = engine.operation_tickets(metric, rows)
+            assert [row['incident_number'] for row in selected] == numbers
+
+    def test_projected_breach_selector_uses_the_scoped_tile_condition(self):
+        engine, db = self.engine(rows=[])
+        engine.operation_tickets('breaching_48h')
+        sql, params = db.statements[-1]
+        assert 'snoozed = 0 AND sla_breached = 0' in sql
+        assert 'projected_breach_at IS NOT NULL' in sql
+        assert 'INTERVAL 48 HOUR' in sql
+        assert 'assignment_group IN (%s)' in sql
+        assert params == ['Service Desk']
+
+    def test_unknown_metric_is_refused(self):
+        engine, _db = self.engine(rows=[])
+        with pytest.raises(ValueError, match='Unknown Operations tile metric'):
+            engine.operation_tickets('all')
+
+    def test_insights_template_has_drilldown_dialog_and_export_control(self):
+        template = (ROOT / 'web' / 'templates' / 'insights.html').read_text(
+            encoding='utf-8')
+        assert 'data-insight-metric="{{ item.metric }}"' in template
+        assert 'id="insight-ticket-dialog"' in template
+        assert 'id="insight-ticket-close"' in template
+        assert 'id="insight-ticket-export"' in template
+        assert "'/api/insights/operations/tickets?' + params" in template
+
+    def test_api_and_export_routes_are_lead_gated(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        assert "@app.get('/api/insights/operations/tickets')" in source
+        assert "@app.get('/api/insights/operations/tickets/export.xlsx')" in source
+        assert source.count('user: Dict[str, Any] = Depends(require_lead)') >= 2
+
     @pytest.mark.parametrize('section', insights.SECTION_KEYS)
     def test_every_panel_declares_a_width_the_css_knows(self, section):
         data, _db = build(section)

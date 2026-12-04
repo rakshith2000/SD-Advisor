@@ -56,6 +56,15 @@ SECTIONS: List[Tuple[str, str, str]] = [
 
 SECTION_KEYS = [key for key, _label, _blurb in SECTIONS]
 
+OPERATION_TILE_LABELS = {
+    'aged': 'Aged tickets',
+    'team_owned': 'Awaiting our team',
+    'sla_breached': 'SLA breached',
+    'prolonged_inactivity': 'Prolonged inactivity',
+    'breaching_48h': 'Breaching in 48h',
+    'unassigned': 'Unassigned',
+}
+
 RANGE_NOTES = {
     'operations': 'Current snapshot; the date range does not apply.',
     'backlog': 'Historical trends use this period.',
@@ -162,7 +171,8 @@ def _date(value: Optional[str]) -> Optional[datetime.date]:
 # -- panel constructors ------------------------------------------------------
 
 def tile(label: str, value: Any, note: str = '', tone: Optional[str] = None,
-         spark: Optional[Sequence[Any]] = None) -> Dict[str, Any]:
+         spark: Optional[Sequence[Any]] = None,
+         metric: Optional[str] = None) -> Dict[str, Any]:
     """A stat tile.
 
     `note` is mandatory in practice wherever `tone` is set: status colour
@@ -170,7 +180,7 @@ def tile(label: str, value: Any, note: str = '', tone: Optional[str] = None,
     greyscale print or a reader who cannot separate the red from the green.
     """
     return {'kind': 'tile', 'label': label, 'value': value, 'note': note,
-            'tone': tone,
+            'tone': tone, 'metric': metric,
             'spark': charts.sparkline([v for v in spark]) if spark else None}
 
 
@@ -311,6 +321,42 @@ class Insights:
             f'SELECT * FROM v_current_board WHERE snoozed = 0 {clause}',
             params)
 
+    def operation_tickets(self, metric: str,
+                          base_rows: Optional[Sequence[Dict[str, Any]]] = None
+                          ) -> List[Dict[str, Any]]:
+        """Tickets represented by one Operations tile.
+
+        The base set is the current unsnoozed board, already restricted to
+        this reader's queues. The 48-hour projection uses the same SQL
+        condition as its count because it is time-sensitive.
+        """
+        if metric not in OPERATION_TILE_LABELS:
+            raise ValueError(f'Unknown Operations tile metric: {metric}')
+
+        if metric == 'breaching_48h':
+            clause, params = self.scope()
+            return self.query(f"""
+                SELECT * FROM v_current_board
+                 WHERE snoozed = 0 AND sla_breached = 0
+                   AND projected_breach_at IS NOT NULL
+                   AND projected_breach_at
+                       <= DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR) {clause}
+                 ORDER BY attention_score DESC, age_days DESC
+            """, params)
+
+        rows = list(base_rows) if base_rows is not None else self.board()
+        if metric == 'aged':
+            return rows
+        if metric == 'team_owned':
+            return [r for r in rows
+                    if r.get('pending_action_owner') == 'SERVICE_DESK']
+        if metric == 'sla_breached':
+            return [r for r in rows if r.get('sla_breached')]
+        if metric == 'prolonged_inactivity':
+            return [r for r in rows
+                    if 'PROLONGED_INACTIVITY' in flags_of(r)]
+        return [r for r in rows if not (r.get('assigned_to') or '').strip()]
+
     @staticmethod
     def labels(rows: Sequence[Dict[str, Any]]) -> List[str]:
         out = []
@@ -345,22 +391,11 @@ class Insights:
     def operations(self) -> Dict[str, Any]:
         rows = self.board()
         total = len(rows)
-        clause, params = self.scope()
-
-        team_owned = sum(1 for r in rows
-                         if r.get('pending_action_owner') == 'SERVICE_DESK')
-        breached = sum(1 for r in rows if r.get('sla_breached'))
-        stale = sum(1 for r in rows if 'PROLONGED_INACTIVITY' in flags_of(r))
-        unassigned = sum(1 for r in rows
-                         if not (r.get('assigned_to') or '').strip())
-
-        soon = self.one(f"""
-            SELECT COUNT(*) AS n FROM v_current_board
-             WHERE snoozed = 0 AND sla_breached = 0
-               AND projected_breach_at IS NOT NULL
-               AND projected_breach_at
-                   <= DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR) {clause}
-        """, params)
+        team_owned = self.operation_tickets('team_owned', rows)
+        breached = self.operation_tickets('sla_breached', rows)
+        stale = self.operation_tickets('prolonged_inactivity', rows)
+        soon = self.operation_tickets('breaching_48h')
+        unassigned = self.operation_tickets('unassigned', rows)
 
         owners: Dict[str, int] = {}
         actions: Dict[str, int] = {}
@@ -379,21 +414,24 @@ class Insights:
         return {
             'tiles': [
                 tile('Aged tickets', total,
-                     f'open more than {self.ctx.settings.aged_after_days} days'),
-                tile('Awaiting our team', team_owned,
-                     f'{total - team_owned} are with other parties',
-                     'critical' if team_owned else 'good'),
-                tile('SLA breached', breached, 'already past target',
-                     'critical' if breached else 'good'),
+                     f'open more than {self.ctx.settings.aged_after_days} days',
+                     metric='aged'),
+                tile('Awaiting our team', len(team_owned),
+                     f'{total - len(team_owned)} are with other parties',
+                     'critical' if team_owned else 'good', metric='team_owned'),
+                tile('SLA breached', len(breached), 'already past target',
+                     'critical' if breached else 'good', metric='sla_breached'),
                 tile('No action '
-                     f'{int(self.ctx.settings.get("thresholds.prolonged_inactivity_days", 4))}+ days',
-                     stale, 'prolonged inactivity',
-                     'serious' if stale else 'good'),
-                tile('Breaching in 48h', int(soon.get('n') or 0),
+                     f'{int(self.ctx.settings.get("thresholds.prolonged_inactivity_days", 4))}+'
+                     ' days',
+                     len(stale), 'prolonged inactivity',
+                     'serious' if stale else 'good',
+                     metric='prolonged_inactivity'),
+                tile('Breaching in 48h', len(soon),
                      'still actionable today',
-                     'warning' if soon.get('n') else 'good'),
-                tile('Unassigned', unassigned, 'nobody owns these',
-                     'serious' if unassigned else 'good'),
+                     'warning' if soon else 'good', metric='breaching_48h'),
+                tile('Unassigned', len(unassigned), 'nobody owns these',
+                     'serious' if unassigned else 'good', metric='unassigned'),
             ],
             'panels': [
                 panel('Who we are waiting on',
