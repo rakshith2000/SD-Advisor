@@ -8,12 +8,12 @@
   is what makes it survive a greyscale print, a projector and a reader who
   cannot separate the red from the green.
 #}
-{% macro tile(label, value, note, tone) %}
-<div class="tile {{ 'is-' ~ tone if tone }}">
+{% macro tile(label, value, note, tone, href) %}
+<a class="tile {{ 'is-' ~ tone if tone }}" href="{{ href }}">
   <div class="label">{{ label }}</div>
   <div class="value">{{ value }}</div>
   {% if note %}<div class="note">{{ note }}</div>{% endif %}
-</div>
+</a>
 {% endmacro %}
 
 {#
@@ -80,20 +80,29 @@
 {% endif %}
 
 <div class="tiles">
-  {{ tile('Aged tickets', summary.total, 'in your scope', none) }}
+    {% set group_suffix = ('?group=' ~ filters.group|urlencode) if filters.group else '' %}
+    {{ tile('Aged tickets', summary.total, 'in your scope', none,
+      '/board' ~ group_suffix) }}
   {{ tile('Awaiting ' ~ team_label|lower, summary.team_owned,
           'remainder are awaiting other parties',
-          'critical' if summary.team_owned else 'good') }}
+      'critical' if summary.team_owned else 'good',
+      '/board?ball=SERVICE_DESK' ~ group_suffix) }}
   {{ tile('SLA breached', summary.sla_breached, summary.sla_at_risk ~ ' more at risk',
-          'critical' if summary.sla_breached else 'good') }}
+      'critical' if summary.sla_breached else 'good',
+      '/board?flag=SLA_BREACHED' ~ group_suffix) }}
   {{ tile('Prolonged inactivity', summary.prolonged_inactivity, 'no action by your team for 4+ days',
-          'serious' if summary.prolonged_inactivity else 'good') }}
+      'serious' if summary.prolonged_inactivity else 'good',
+      '/board?flag=PROLONGED_INACTIVITY' ~ group_suffix) }}
   {{ tile('Caller awaiting response', summary.caller_awaiting, 'a response from your team is outstanding',
-          'serious' if summary.caller_awaiting else 'good') }}
+      'serious' if summary.caller_awaiting else 'good',
+      '/board?flag=CALLER_AWAITING_REPLY' ~ group_suffix) }}
   {{ tile('Dependency cleared', summary.dependency_cleared, 'change or problem already closed',
-          'warning' if summary.dependency_cleared else 'good') }}
-  {{ tile('Closure candidates', summary.closure_candidates, 'documented follow-ups exhausted', none) }}
-  {{ tile('Needs your judgement', summary.needs_review, 'low model confidence', none) }}
+      'warning' if summary.dependency_cleared else 'good',
+      '/board?flag=DEPENDENCY_CLEARED' ~ group_suffix) }}
+    {{ tile('Closure candidates', summary.closure_candidates, 'documented follow-ups exhausted', none,
+      '/board?flag=CLOSURE_CANDIDATE' ~ group_suffix) }}
+    {{ tile('Needs your judgement', summary.needs_review, 'low model confidence', none,
+      '/board?needs_review=true' ~ group_suffix) }}
 </div>
 
 {% if movement.new or movement.worsening %}
@@ -171,6 +180,11 @@
     <input id="min_score" name="min_score" type="number" min="0" max="100"
            class="narrow" value="{{ filters.min_score }}">
   </div>
+
+  <label class="checkline">
+    <input type="checkbox" name="needs_review" value="true" {{ 'checked' if filters.needs_review }}>
+    Needs review only
+  </label>
 
   <label class="checkline">
     <input type="checkbox" name="show_snoozed" value="true" {{ 'checked' if filters.show_snoozed }}>

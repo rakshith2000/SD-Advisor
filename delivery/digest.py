@@ -124,7 +124,8 @@ class DigestBuilder:
     def board_rows(self, assignment_groups: Optional[List[str]] = None,
                    agent: Optional[str] = None,
                    include_snoozed: bool = False,
-                   min_score: int = 0) -> List[Dict[str, Any]]:
+                   min_score: int = 0,
+                   needs_review: bool = False) -> List[Dict[str, Any]]:
         sql = 'SELECT * FROM v_current_board WHERE 1 = 1'
         params: List[Any] = []
 
@@ -133,6 +134,8 @@ class DigestBuilder:
         if min_score:
             sql += ' AND attention_score >= %s'
             params.append(min_score)
+        if needs_review:
+            sql += ' AND confidence < 0.5'
         if assignment_groups:
             sql += ' AND assignment_group IN (' + ', '.join(['%s'] * len(assignment_groups)) + ')'
             params.extend(assignment_groups)

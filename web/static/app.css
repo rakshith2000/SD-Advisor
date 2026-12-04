@@ -362,15 +362,17 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 18px 0; }
   gap: 12px; margin-bottom: 22px;
 }
 .tile {
-  position: relative; overflow: hidden;
+  display: block; position: relative; overflow: hidden;
   background: var(--surface-1);
   border: 1px solid var(--grid);
   border-radius: var(--radius);
   padding: 15px 17px 16px;
   box-shadow: var(--shadow-1);
+  color: inherit; text-decoration: none;
   transition: box-shadow var(--motion), transform var(--motion);
 }
 .tile:hover { box-shadow: var(--shadow-2); transform: translateY(-1px); }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile::before {
   content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
   background: var(--axis);

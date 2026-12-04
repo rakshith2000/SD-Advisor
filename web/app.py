@@ -744,7 +744,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
               flag: Optional[str] = None,
               action: Optional[str] = None,
               min_score: int = 0,
-              show_snoozed: bool = False):
+              show_snoozed: bool = False,
+              needs_review: bool = False):
 
         all_groups = ctx.known_assignment_groups()
         visible = users.visible_groups(user, all_groups)
@@ -753,7 +754,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         # this would eventually disagree, and the way anybody would find out
         # is a downloaded spreadsheet containing rows the screen did not.
         _groups, rows = _board_selection(user, group, agent, ball, flag,
-                                         action, min_score, show_snoozed)
+                                         action, min_score, show_snoozed,
+                                         needs_review)
 
         summary = builder.summarise(rows)
         movement = builder.movement_since(rows)
@@ -765,14 +767,15 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                       agents=sorted({r['assigned_to'] for r in rows if r.get('assigned_to')}),
                       filters={'group': group, 'agent': agent, 'ball': ball,
                                'flag': flag, 'action': action,
-                               'min_score': min_score, 'show_snoozed': show_snoozed})
+                               'min_score': min_score, 'show_snoozed': show_snoozed,
+                               'needs_review': needs_review})
 
     # -----------------------------------------------------------------
     # board export
     # -----------------------------------------------------------------
 
     def _board_selection(user: Dict[str, Any], group, agent, ball, flag,
-                         action, min_score, show_snoozed):
+                         action, min_score, show_snoozed, needs_review):
         """The rows the board would show, under the same scope and filters.
 
         Shared with the board route rather than reimplemented. A download
@@ -784,7 +787,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         rows = ([] if not groups else
                 builder.board_rows(assignment_groups=groups, agent=agent,
                                    include_snoozed=show_snoozed,
-                                   min_score=min_score))
+                                   min_score=min_score,
+                                   needs_review=needs_review))
         if ball:
             rows = [r for r in rows if r.get('pending_action_owner') == ball]
         if flag:
@@ -794,9 +798,10 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         return groups, rows
 
     def _export_payload(request: Request, user: Dict[str, Any], group, agent,
-                        ball, flag, action, min_score, show_snoozed):
+                        ball, flag, action, min_score, show_snoozed, needs_review):
         groups, rows = _board_selection(user, group, agent, ball, flag,
-                                        action, min_score, show_snoozed)
+                                        action, min_score, show_snoozed,
+                                        needs_review)
 
         rollup = builder.by_agent(rows)
         compliance = builder.compliance_context(
@@ -807,7 +812,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         zone = tz_for(user)
         filters = {'group': group, 'agent': agent, 'ball': ball, 'flag': flag,
                    'action': action, 'min_score': min_score,
-                   'show_snoozed': show_snoozed}
+                   'show_snoozed': show_snoozed,
+                   'needs_review': needs_review}
 
         context = {
             'generated_at': format_dt(utc_now(), zone, '%d %b %Y %H:%M'),
@@ -826,10 +832,11 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                            flag: Optional[str] = None,
                            action: Optional[str] = None,
                            min_score: int = 0,
-                           show_snoozed: bool = False):
+                           show_snoozed: bool = False,
+                           needs_review: bool = False):
         rows, rollup, context = _export_payload(
             request, user, group, agent, ball, flag, action, min_score,
-            show_snoozed)
+            show_snoozed, needs_review)
 
         try:
             body = exporting.build_workbook(rows, rollup, context)
@@ -858,10 +865,11 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                          flag: Optional[str] = None,
                          action: Optional[str] = None,
                          min_score: int = 0,
-                         show_snoozed: bool = False):
+                         show_snoozed: bool = False,
+                         needs_review: bool = False):
         rows, rollup, context = _export_payload(
             request, user, group, agent, ball, flag, action, min_score,
-            show_snoozed)
+            show_snoozed, needs_review)
 
         try:
             body = exporting.build_pdf(rows, rollup, context)

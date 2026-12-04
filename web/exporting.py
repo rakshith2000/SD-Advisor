@@ -187,6 +187,8 @@ def describe_filters(filters: Dict[str, Any], scope: Sequence[str]) -> List[str]
 
     if filters.get('min_score'):
         parts.append(f"Minimum score: {filters['min_score']}")
+    if filters.get('needs_review'):
+        parts.append('Low-confidence recommendations only')
     parts.append('Snoozed tickets included' if filters.get('show_snoozed')
                  else 'Snoozed tickets excluded')
     return parts

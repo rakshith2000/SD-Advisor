@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.timeutil import format_dt
 from delivery.digest import (ACTION_LABELS, DEFAULT_TEAM_LABEL, FLAG_LABELS,
-                             PENDING_ACTION_OWNER_LABELS)
+                             PENDING_ACTION_OWNER_LABELS, DigestBuilder)
+from web import exporting
 
 ROOT = Path(__file__).resolve().parent.parent
 DAY = 1440
@@ -202,6 +203,63 @@ class TestNoSingleQueueWording:
 
     def test_the_owning_team_tile_uses_the_configured_label(self, html):
         assert f'Awaiting {DEFAULT_TEAM_LABEL.lower()}' in html
+
+    def test_summary_tiles_link_to_the_matching_board_filter(self, html):
+        tiles = html[html.index('<div class="tiles">'):
+                     html.index('<form class="filters"')]
+        assert 'href="/board"' in tiles
+        assert 'href="/board?ball=SERVICE_DESK"' in tiles
+        assert 'href="/board?flag=SLA_BREACHED"' in tiles
+        assert 'href="/board?flag=PROLONGED_INACTIVITY"' in tiles
+        assert 'href="/board?flag=CALLER_AWAITING_REPLY"' in tiles
+        assert 'href="/board?flag=DEPENDENCY_CLEARED"' in tiles
+        assert 'href="/board?flag=CLOSURE_CANDIDATE"' in tiles
+        assert 'href="/board?needs_review=true"' in tiles
+
+    def test_needs_review_filter_is_available_in_the_board_form(self, html):
+        assert 'name="needs_review" value="true"' in html
+
+
+class TestNeedsReviewFilter:
+    def test_board_query_filters_to_low_confidence_recommendations(self):
+        class CaptureDb:
+            sql = ''
+
+            def query(self, sql, params):
+                self.sql = sql
+                return []
+
+        class Settings:
+            def get(self, key, default=None):
+                return default
+
+        class Context:
+            def __init__(self):
+                self.db = CaptureDb()
+                self.settings = Settings()
+
+        context = Context()
+        DigestBuilder(context).board_rows(needs_review=True)
+        assert 'AND confidence < 0.5' in context.db.sql
+
+    def test_export_provenance_names_the_filter(self):
+        filters = exporting.describe_filters({'needs_review': True}, [])
+        assert 'Low-confidence recommendations only' in filters
+
+    def test_board_and_export_routes_accept_the_filter(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        board = source[source.index('def board('):source.index('# board export')]
+        exports = source[source.index('def export_board_excel('):
+                         source.index('# ticket detail')]
+        payload = source[source.index('def _export_payload('):
+                 source.index('def export_board_excel(')]
+        assert 'needs_review: bool = False' in board
+        assert exports.count('needs_review: bool = False') == 2
+        assert re.search(
+            r'_board_selection\(user, group, agent, ball, flag,\s*'
+            r'action, min_score, show_snoozed,\s*needs_review\)', board)
+        assert exports.count('show_snoozed, needs_review)') == 2
+        assert "'needs_review': needs_review" in payload
 
     def test_the_tile_reads_the_renamed_summary_key(self, html):
         """summary.service_desk_owned renders as empty rather than raising, so
