@@ -9,7 +9,7 @@
   cannot separate the red from the green.
 #}
 {% macro tile(label, value, note, tone, href) %}
-<a class="tile {{ 'is-' ~ tone if tone }}" href="{{ href }}">
+<a class="tile {{ 'is-' ~ tone if tone }}" href="{{ href }}#ticket-list">
   <div class="label">{{ label }}</div>
   <div class="value">{{ value }}</div>
   {% if note %}<div class="note">{{ note }}</div>{% endif %}
@@ -197,7 +197,7 @@
   <a class="btn" href="/board{{ ('?group=' ~ filters.group|urlencode) if filters.group else '' }}">Reset</a>
 </form>
 
-<div class="card">
+<div class="card" id="ticket-list">
   <div class="card-head">
     <h2>{{ rows|length }} ticket{{ 's' if rows|length != 1 }}</h2>
 

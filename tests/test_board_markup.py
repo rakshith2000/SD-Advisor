@@ -207,14 +207,25 @@ class TestNoSingleQueueWording:
     def test_summary_tiles_link_to_the_matching_board_filter(self, html):
         tiles = html[html.index('<div class="tiles">'):
                      html.index('<form class="filters"')]
-        assert 'href="/board"' in tiles
-        assert 'href="/board?ball=SERVICE_DESK"' in tiles
-        assert 'href="/board?flag=SLA_BREACHED"' in tiles
-        assert 'href="/board?flag=PROLONGED_INACTIVITY"' in tiles
-        assert 'href="/board?flag=CALLER_AWAITING_REPLY"' in tiles
-        assert 'href="/board?flag=DEPENDENCY_CLEARED"' in tiles
-        assert 'href="/board?flag=CLOSURE_CANDIDATE"' in tiles
-        assert 'href="/board?needs_review=true"' in tiles
+        assert 'href="/board#ticket-list"' in tiles
+        assert 'href="/board?ball=SERVICE_DESK#ticket-list"' in tiles
+        assert 'href="/board?flag=SLA_BREACHED#ticket-list"' in tiles
+        assert 'href="/board?flag=PROLONGED_INACTIVITY#ticket-list"' in tiles
+        assert 'href="/board?flag=CALLER_AWAITING_REPLY#ticket-list"' in tiles
+        assert 'href="/board?flag=DEPENDENCY_CLEARED#ticket-list"' in tiles
+        assert 'href="/board?flag=CLOSURE_CANDIDATE#ticket-list"' in tiles
+        assert 'href="/board?needs_review=true#ticket-list"' in tiles
+        assert 'id="ticket-list"' in html
+
+    def test_tile_hover_does_not_underline(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        tile_hover = css[css.index('.tile:hover {'):css.index('.tile:focus-visible')]
+        assert 'text-decoration: none' in tile_hover
+
+    def test_fragment_navigation_is_smooth_and_respects_reduced_motion(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        assert 'html { scroll-behavior: smooth; }' in css
+        assert 'scroll-behavior: auto !important;' in css
 
     def test_needs_review_filter_is_available_in_the_board_form(self, html):
         assert 'name="needs_review" value="true"' in html

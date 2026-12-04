@@ -225,6 +225,8 @@
 
 * { box-sizing: border-box; }
 
+html { scroll-behavior: smooth; }
+
 body {
   margin: 0;
   background: var(--plane);
@@ -371,7 +373,10 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 18px 0; }
   color: inherit; text-decoration: none;
   transition: box-shadow var(--motion), transform var(--motion);
 }
-.tile:hover { box-shadow: var(--shadow-2); transform: translateY(-1px); }
+.tile:hover {
+  color: inherit; text-decoration: none;
+  box-shadow: var(--shadow-2); transform: translateY(-1px);
+}
 .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile::before {
   content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
