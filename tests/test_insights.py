@@ -544,9 +544,15 @@ class TestCharts:
         assert 'role="img"' in svg and 'aria-label=' in svg
         assert '<desc>' in svg
 
-    def test_marks_carry_a_hover_title(self):
-        assert '<title>Caller: 9</title>' in str(
-            charts.hbar_chart([{'label': 'Caller', 'value': 9}]))
+    def test_marks_use_custom_tooltips_without_native_svg_titles(self):
+        svg = str(charts.hbar_chart([{'label': 'Caller', 'value': 9}]))
+        assert 'data-chart-tooltip="Caller: 9"' in svg
+        assert 'data-chart-details=' in svg
+        assert '<title>' not in svg
+
+    def test_chart_cursor_does_not_show_help_question_mark(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        assert 'cursor: help' not in css and 'cursor:help' not in css
 
     def test_horizontal_bar_drilldown_marks_are_keyboard_buttons(self):
         svg = str(charts.hbar_chart([{

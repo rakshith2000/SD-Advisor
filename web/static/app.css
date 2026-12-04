@@ -1351,7 +1351,6 @@ input.narrow { min-width: 96px; }
 .chart [data-chart-metric]:focus-visible {
   outline: none; stroke: var(--text-primary); stroke-width: 2;
 }
-.chart [data-chart-tooltip] { cursor: help; }
 .chart [data-chart-metric] { cursor: pointer; }
 .chart-period-guide.is-active { opacity: 0.62 !important; }
 .chart-hover-tooltip {

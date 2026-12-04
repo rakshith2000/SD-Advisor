@@ -101,7 +101,7 @@ def _chrome(width: int, height: int, title: str, description: str,
         f'<svg class="chart {classes}" viewBox="0 0 {width} {height}" '
         f'preserveAspectRatio="xMidYMid meet" role="{esc(role)}" '
         f'aria-label="{esc(title)}. {esc(description)}">'
-        f'<title>{esc(title)}</title><desc>{esc(description)}</desc>'
+        f'<desc>{esc(description)}</desc>'
         f'{body}</svg>')
 
 
@@ -279,7 +279,7 @@ def line_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                 axis_x=px(i), label=label)
             parts.append(
                 f'<circle cx="{x:.1f}" cy="{y:.1f}" r="9" fill="transparent"'
-                f'{attributes}><title>{esc(title)}</title></circle>')
+                f'{attributes}/>')
 
         i, x, y, value = points[-1]
         label = labels[i] if i < len(labels) else ''
@@ -345,8 +345,7 @@ def hbar_chart(rows: Sequence[Dict[str, Any]], width: int = 420,
                            INK2, 'end'))
         parts.append(
             f'<rect x="{label_w}" y="{y}" width="{w:.1f}" height="{bar_h}" '
-            f'rx="4" fill="{colour}"{attributes}><title>{esc(row["label"])}: '
-            f'{esc(fmt(value, suffix))}{esc(note)}</title></rect>')
+            f'rx="4" fill="{colour}"{attributes}/>')
         parts.append(_text(label_w + w + 8, y + bar_h / 2, fmt(value, suffix),
                            11.5, INK, 'start', '600'))
 
@@ -417,7 +416,7 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                     f'<rect x="{centre - bar_w / 2:.1f}" '
                     f'y="{cursor - h:.1f}" width="{bar_w:.1f}" '
                     f'height="{max(h - GAP, 1):.1f}" rx="2" fill="{colour}"'
-                    f'{attributes}><title>{esc(title)}</title></rect>')
+                    f'{attributes}/>')
                 cursor -= h
         else:
             group_w = count * bar_w + (count - 1) * GAP
@@ -437,8 +436,7 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                 parts.append(
                     f'<rect x="{x:.1f}" y="{plot_bottom - h:.1f}" '
                     f'width="{bar_w:.1f}" height="{max(h, 1):.1f}" rx="3" '
-                    f'fill="{colour}"{attributes}>'
-                    f'<title>{esc(title)}</title></rect>')
+                    f'fill="{colour}"{attributes}/>')
 
     step = max(1, len(labels) // 6 or 1)
     for index in range(0, len(labels), step):
@@ -469,18 +467,26 @@ def stacked_hbar(rows: Sequence[Dict[str, Any]],
         parts.append(_text(label_w - 10, y + bar_h / 2, row['label'], 11,
                            INK2, 'end'))
         cursor = float(label_w)
+        details = [
+            {'name': segment['name'],
+             'value': fmt(row['values'][depth], suffix),
+             'colour': segment.get('colour') or SERIES[depth % len(SERIES)]}
+            for depth, segment in enumerate(segments)
+        ]
         for depth, value in enumerate(row['values']):
             if not value or value <= 0:
                 continue
             w = track * value / top
             colour = (segments[depth].get('colour')
                       or SERIES[depth % len(SERIES)])
+            tooltip = row['label']
+            attributes = _mark_attributes(
+                tooltip, row.get('drilldown'), details=details,
+                series=segments[depth]['name'], label=row['label'])
             parts.append(
                 f'<rect x="{cursor:.1f}" y="{y}" '
                 f'width="{max(w - GAP, 1):.1f}" height="{bar_h}" rx="3" '
-                f'fill="{colour}"><title>{esc(row["label"])} {DOT} '
-                f'{esc(segments[depth]["name"])}: {esc(fmt(value, suffix))}'
-                f'</title></rect>')
+                f'fill="{colour}"{attributes}/>')
             if w > 34:
                 parts.append(_text(cursor + w / 2, y + bar_h / 2, fmt(value),
                                    10.5, INVERSE, 'middle', '600'))
@@ -575,11 +581,15 @@ def heatmap(row_labels: Sequence[str], col_labels: Sequence[str],
             # Ordinal steps, not a continuous alpha: the same hue at 20% and
             # at 28% is not two distinguishable values.
             step = min(3, int(4 * value / peak)) if peak else 0
+            tooltip = f'{label} {DOT} {col_labels[c]}'
+            details = [{'name': col_labels[c], 'value': fmt(value, suffix),
+                        'colour': RAMP[step]}]
+            attributes = _mark_attributes(tooltip, details=details,
+                                          series=col_labels[c], label=label)
             parts.append(
                 f'<rect x="{x:.1f}" y="{y}" width="{cell_w - gap:.1f}" '
-                f'height="{cell_h}" rx="3" fill="{RAMP[step]}">'
-                f'<title>{esc(label)} {DOT} {esc(col_labels[c])}: '
-                f'{esc(fmt(value, suffix))}</title></rect>')
+                f'height="{cell_h}" rx="3" fill="{RAMP[step]}"'
+                f'{attributes}/>')
             parts.append(_text(
                 x + (cell_w - gap) / 2, y + cell_h / 2, fmt(value), 10.5,
                 INVERSE if step >= 2 else INK, 'middle', '600'))
@@ -628,11 +638,19 @@ def calibration_chart(bins: Sequence[str], stated: Sequence[float],
         overstated = said - got
         tone = (STATUS['critical'] if overstated >= 8 else
                 STATUS['serious'] if overstated >= 4 else SERIES[0])
+        tooltip = label
+        details = [
+            {'name': 'Actual agreement', 'value': f'{round(got)}%',
+             'colour': tone},
+            {'name': 'Confidence stated', 'value': f'{round(said)}%',
+             'colour': AXIS},
+        ]
+        attributes = _mark_attributes(tooltip, details=details,
+                                      series='Actual agreement', label=label)
         parts.append(
             f'<rect x="{centre - bar_w / 2:.1f}" y="{plot_bottom - h:.1f}" '
             f'width="{bar_w:.1f}" height="{max(h, 1):.1f}" rx="3" '
-            f'fill="{tone}"><title>Said {esc(label)} {DOT} actually agreed '
-            f'{esc(round(got))}%</title></rect>')
+            f'fill="{tone}"{attributes}/>')
         parts.append(_text(centre, plot_bottom - h - 11, f'{round(got)}%', 11,
                            INK, 'middle', '700'))
         if overstated >= 4:
