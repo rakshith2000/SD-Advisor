@@ -757,7 +757,11 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                                          action, min_score, show_snoozed,
                                          needs_review)
 
-        summary = builder.summarise(rows)
+        # Keep the tiles as a stable summary of the selected queue scope.
+        # Table filters and the snooze toggle only narrow the rows below.
+        summary_rows = (builder.board_rows(assignment_groups=_groups)
+                if _groups else [])
+        summary = builder.summarise(summary_rows)
         movement = builder.movement_since(rows)
 
         return render(request, 'board.html',

@@ -272,6 +272,16 @@ class TestNeedsReviewFilter:
         assert exports.count('show_snoozed, needs_review)') == 2
         assert "'needs_review': needs_review" in payload
 
+    def test_summary_tiles_use_scoped_rows_not_filtered_table_rows(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        board = source[source.index('def board('):source.index('# board export')]
+        assert re.search(
+            r'summary_rows\s*=\s*\(builder\.board_rows\('
+            r'assignment_groups=_groups\)\s*if\s*_groups\s*else\s*\[\]\)',
+            board)
+        assert 'summary = builder.summarise(summary_rows)' in board
+        assert 'summary = builder.summarise(rows)' not in board
+
     def test_the_tile_reads_the_renamed_summary_key(self, html):
         """summary.service_desk_owned renders as empty rather than raising, so
         a missed rename would show a blank tile and no error."""
