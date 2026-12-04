@@ -55,6 +55,7 @@ SECTIONS: List[Tuple[str, str, str]] = [
 ]
 
 SECTION_KEYS = [key for key, _label, _blurb in SECTIONS]
+ADMIN_ONLY_SECTIONS = {'quality', 'knowledge', 'health', 'summary'}
 
 OPERATION_TILE_LABELS = {
     'aged': 'Aged tickets',
@@ -90,6 +91,21 @@ BACKLOG_BAND_COLUMNS = {
     '10-20 days': ('band_10_20', '10-20 days'),
     '20-30 days': ('band_20_30', '20-30 days'),
     '30+ days': ('band_30_plus', '30+ days'),
+}
+
+RISK_TILE_LABELS = {
+    'breached': 'Breached',
+    'breaching_24h': 'Breaching in 24h',
+    'breaching_48h': 'Breaching in 48h',
+    'silent_breaches': 'Silent breaches',
+}
+
+RISK_RUNWAY_LABELS = {
+    'under50': 'Under 50% used',
+    'to75': '50-75% used',
+    'to100': '75-100% used',
+    'breached': 'Breached',
+    'no_sla': 'No SLA attached',
 }
 
 RANGE_NOTES = {
@@ -408,6 +424,50 @@ class Insights:
             raise ValueError(f'Unknown risk flag: {value}')
         return [r for r in (base_rows if base_rows is not None else self.board())
                 if value in flags_of(r)]
+
+    def risk_tickets(self, metric: str) -> List[Dict[str, Any]]:
+        """Tickets matching an SLA/Risk tile or runway bucket."""
+        if metric not in RISK_TILE_LABELS and metric not in RISK_RUNWAY_LABELS:
+            raise ValueError(f'Unknown SLA/Risk metric: {metric}')
+
+        clause, params = self.scope()
+        base = 'snoozed = 0'
+        if metric == 'breached':
+            condition = 'sla_breached = 1'
+        elif metric == 'breaching_24h':
+            condition = ("sla_breached = 0 AND projected_breach_at IS NOT NULL "
+                         "AND projected_breach_at <= "
+                         "DATE_ADD(UTC_TIMESTAMP(), INTERVAL 24 HOUR)")
+        elif metric == 'breaching_48h':
+            condition = ("sla_breached = 0 AND projected_breach_at IS NOT NULL "
+                         "AND projected_breach_at > "
+                         "DATE_ADD(UTC_TIMESTAMP(), INTERVAL 24 HOUR) "
+                         "AND projected_breach_at <= "
+                         "DATE_ADD(UTC_TIMESTAMP(), INTERVAL 48 HOUR)")
+        elif metric == 'silent_breaches':
+            return self.query(f"""
+                SELECT b.* FROM v_current_board b
+                 WHERE b.sla_breached = 1 {self.scope('b.assignment_group')[0]}
+                   AND NOT EXISTS (
+                       SELECT 1 FROM alert_log a
+                        WHERE a.incident_number = b.incident_number
+                          AND a.alert_type IN ('SLA_AT_RISK', 'SLA_BREACHED'))
+                 ORDER BY b.attention_score DESC, b.age_days DESC
+            """, self.scope('b.assignment_group')[1])
+        else:
+            runway_conditions = {
+                'under50': 'sla_pct_consumed < 50',
+                'to75': 'sla_pct_consumed >= 50 AND sla_pct_consumed < 75',
+                'to100': 'sla_pct_consumed >= 75 AND sla_breached = 0',
+                'no_sla': 'sla_pct_consumed IS NULL',
+            }
+            condition = runway_conditions[metric]
+
+        return self.query(f"""
+            SELECT * FROM v_current_board
+             WHERE {base} AND {condition} {clause}
+             ORDER BY attention_score DESC, age_days DESC
+        """, params)
 
     def backlog_details(self, metric: str, period: Optional[str] = None,
                         series: Optional[str] = None,
@@ -838,35 +898,49 @@ class Insights:
             'tiles': [
                 tile('Breached', int(bands.get('breached') or 0),
                      'past the resolution target',
-                     'critical' if bands.get('breached') else 'good'),
+                     'critical' if bands.get('breached') else 'good',
+                     metric='breached'),
                 tile('Breaching in 24h', buckets.get('24h', 0),
                      'the only ones still saveable today',
-                     'critical' if buckets.get('24h') else 'good'),
+                     'critical' if buckets.get('24h') else 'good',
+                     metric='breaching_24h'),
                 tile('Breaching in 48h', buckets.get('48h', 0),
                      'plan for tomorrow',
-                     'warning' if buckets.get('48h') else 'good'),
+                     'warning' if buckets.get('48h') else 'good',
+                     metric='breaching_48h'),
                 tile('Silent breaches', silent_n,
                      'breached with no alert ever fired',
-                     'critical' if silent_n else 'good'),
+                     'critical' if silent_n else 'good',
+                     metric='silent_breaches'),
             ],
             'panels': [
                 panel('SLA runway',
                       charts.hbar_chart([
                           {'label': 'Under 50% used',
                            'value': int(bands.get('under50') or 0),
-                           'colour': charts.STATUS['good']},
+                           'colour': charts.STATUS['good'],
+                           'drilldown': {'section': 'risk', 'metric': 'runway',
+                                         'value': 'under50'}},
                           {'label': '50-75% used',
                            'value': int(bands.get('to75') or 0),
-                           'colour': charts.STATUS['warning']},
+                           'colour': charts.STATUS['warning'],
+                           'drilldown': {'section': 'risk', 'metric': 'runway',
+                                         'value': 'to75'}},
                           {'label': '75-100% used',
                            'value': int(bands.get('to100') or 0),
-                           'colour': charts.STATUS['serious']},
+                           'colour': charts.STATUS['serious'],
+                           'drilldown': {'section': 'risk', 'metric': 'runway',
+                                         'value': 'to100'}},
                           {'label': 'Breached',
                            'value': int(bands.get('breached') or 0),
-                           'colour': charts.STATUS['critical']},
+                           'colour': charts.STATUS['critical'],
+                           'drilldown': {'section': 'risk', 'metric': 'runway',
+                                         'value': 'breached'}},
                           {'label': 'No SLA attached',
                            'value': int(bands.get('no_sla') or 0),
-                           'colour': charts.SERIES[0]},
+                           'colour': charts.SERIES[0],
+                           'drilldown': {'section': 'risk', 'metric': 'runway',
+                                         'value': 'no_sla'}},
                       ], label_w=135),
                       'how much target is left across the backlog', 'half',
                       footnote='"No SLA attached" is not a safe bucket. It '

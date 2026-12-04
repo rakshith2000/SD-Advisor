@@ -97,7 +97,7 @@
 {% if data.tiles %}
 <div class="tiles insights-tiles">
   {% for item in data.tiles %}
-    {% if section == 'operations' and item.metric %}
+    {% if section in ('operations', 'risk') and item.metric %}
   <button class="tile insight-drilldown {{ ('is-' ~ item.tone) if item.tone }}"
           type="button" data-insight-metric="{{ item.metric }}"
       data-insight-section="{{ section }}"
@@ -115,7 +115,7 @@
     {% if item.spark %}<div class="tile-spark">{{ item.spark }}</div>{% endif %}
     {# The note is why the colour is not carrying the state on its own. #}
     {% if item.note %}<div class="note">{{ item.note }}</div>{% endif %}
-  {% if section == 'operations' and item.metric %}
+  {% if section in ('operations', 'risk') and item.metric %}
   </button>
   {% else %}
   </div>
@@ -124,7 +124,7 @@
 </div>
 {% endif %}
 
-{% if section == 'operations' %}
+{% if section in ('operations', 'risk') %}
 <dialog class="insight-ticket-dialog" id="insight-ticket-dialog"
   aria-labelledby="insight-ticket-title"
   data-insight-range="{{ window.key }}"
@@ -143,7 +143,7 @@
   </div>
   <div class="insight-ticket-dialog-body" aria-busy="false">
     <p class="insight-ticket-status" id="insight-ticket-status" role="status"
-       aria-live="polite">Select an Operations tile.</p>
+       aria-live="polite">Select a tile or chart bar.</p>
     <div class="insight-ticket-table-wrap" id="insight-ticket-table-wrap" hidden>
       <table class="data" id="insight-ticket-table">
         <thead id="insight-ticket-head"></thead>
@@ -353,7 +353,9 @@
       exportLink.hidden = true;
       var endpoint = section === 'backlog'
         ? '/api/insights/backlog/details'
-        : '/api/insights/operations/tickets';
+        : section === 'risk'
+          ? '/api/insights/risk/tickets'
+          : '/api/insights/operations/tickets';
       exportLink.href = endpoint + '/export.xlsx?' + params;
       dialog.showModal();
 

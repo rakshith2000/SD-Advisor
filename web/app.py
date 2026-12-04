@@ -1120,6 +1120,9 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                          group: Optional[str] = None):
         if section not in insights.SECTION_KEYS:
             raise HTTPException(status_code=404, detail='No such section')
+        if section in insights.ADMIN_ONLY_SECTIONS and user.get('role') != 'ADMIN':
+            raise HTTPException(status_code=403,
+                                detail='This Insights section is administrator only')
 
         params = request.query_params
         window = insights.parse_range(params.get('range'), params.get('from'),
@@ -1151,9 +1154,13 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             carried_params.append(f'to={window.end}')
         carried = '?' + '&'.join(carried_params) if carried_params else ''
 
+        visible_sections = [entry for entry in insights.SECTIONS
+                            if user.get('role') == 'ADMIN'
+                            or entry[0] not in insights.ADMIN_ONLY_SECTIONS]
+
         return render(request, 'insights.html',
                       section=section, section_label=label,
-                      section_blurb=blurb, sections=insights.SECTIONS,
+                      section_blurb=blurb, sections=visible_sections,
                       ranges=insights.RANGES, window=window, query=carried,
                       range_note=insights.RANGE_NOTES[section],
                       today=utc_now().date().isoformat(),
@@ -1298,6 +1305,63 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         name = exporting.filename(f'backlog-{metric}', 'xlsx', group)
         log.warning('%s exported %d Backlog detail row(s) for %s (%s)',
                     user['username'], data['count'], metric,
+                    ', '.join(groups) or 'no groups in scope')
+        return Response(
+            content=body,
+            media_type='application/vnd.openxmlformats-officedocument.'
+                       'spreadsheetml.sheet',
+            headers={'Content-Disposition': f'attachment; filename="{name}"'})
+
+    def risk_drilldown_rows(user: Dict[str, Any], metric: str,
+                            group: Optional[str], value: Optional[str] = None):
+        tile_metric = metric in insights.RISK_TILE_LABELS
+        runway_metric = metric == 'runway' and value in insights.RISK_RUNWAY_LABELS
+        if not tile_metric and not runway_metric:
+            raise HTTPException(status_code=400, detail='Unknown SLA/Risk selection')
+
+        selected_metric = value if runway_metric else metric
+        groups = narrow_scope(user, group)
+        engine = insights.Insights(
+            ctx, groups, insights.parse_range(None, None, None))
+        rows = engine.risk_tickets(selected_metric)
+        if engine._query_failed:
+            raise HTTPException(status_code=503,
+                                detail='Could not load SLA/Risk tickets')
+        return groups, selected_metric, [builder.decorate(row) for row in rows]
+
+    @app.get('/api/insights/risk/tickets')
+    def risk_tickets_api(metric: str, user: Dict[str, Any] = Depends(require_lead),
+                         group: Optional[str] = None,
+                         value: Optional[str] = None):
+        _groups, _selected, rows = risk_drilldown_rows(user, metric, group, value)
+        return JSONResponse(json.loads(json.dumps(rows, default=str)))
+
+    @app.get('/api/insights/risk/tickets/export.xlsx')
+    def risk_tickets_export(metric: str,
+                            user: Dict[str, Any] = Depends(require_lead),
+                            group: Optional[str] = None,
+                            value: Optional[str] = None):
+        groups, selected, rows = risk_drilldown_rows(user, metric, group, value)
+        label = (insights.RISK_RUNWAY_LABELS[selected]
+                 if metric == 'runway'
+                 else insights.RISK_TILE_LABELS[selected])
+        zone = tz_for(user)
+        context = {
+            'generated_at': format_dt(utc_now(), zone, '%d %b %Y %H:%M'),
+            'timezone': zone_abbreviation(zone),
+            'exported_by': user.get('full_name') or user['username'],
+            'filters_described': [
+                f'SLA/Risk: {label}',
+                f"Queues: {', '.join(groups) if groups else 'none in scope'}",
+            ],
+        }
+        try:
+            body = exporting.build_workbook(rows, [], context)
+        except exporting.ExportUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        name = exporting.filename(f'sla-risk-{selected}', 'xlsx', group)
+        log.warning('%s exported %d SLA/Risk ticket row(s) for %s (%s)',
+                    user['username'], len(rows), selected,
                     ', '.join(groups) or 'no groups in scope')
         return Response(
             content=body,

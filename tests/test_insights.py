@@ -410,12 +410,86 @@ class TestBacklogDrilldown:
         assert '.chart-hover-heading {' in css
         assert '.chart-hover-row {' in css
 
-    def test_only_operations_renders_modal_triggers(self):
+    def test_operations_and_risk_render_modal_triggers(self):
         template = (ROOT / 'web' / 'templates' / 'insights.html').read_text(
             encoding='utf-8')
-        assert "section == 'operations' and item.metric" in template
-        assert "{% if section == 'operations' %}" in template
+        assert "section in ('operations', 'risk') and item.metric" in template
+        assert "{% if section in ('operations', 'risk') %}" in template
         assert "section in ('operations', 'backlog')" not in template
+
+
+class TestRiskDrilldown:
+    def engine(self, rows=None, groups=('Service Desk',)):
+        db = RecordingDb(rows)
+        engine = Insights(Ctx(db), list(groups),
+                          parse_range('30d', None, None, TODAY))
+        return engine, db
+
+    def test_risk_tiles_and_runway_bars_have_modal_metrics(self):
+        engine, _db = self.engine(rows=[])
+        data = engine.risk()
+        assert [tile['metric'] for tile in data['tiles']] == list(
+            insights.RISK_TILE_LABELS)
+        runway = str(data['panels'][0]['body'])
+        assert runway.count('data-chart-metric="runway"') == 5
+        for key in insights.RISK_RUNWAY_LABELS:
+            assert f'data-chart-value="{key}"' in runway
+        assert 'data-chart-section="risk"' in runway
+
+    @pytest.mark.parametrize('metric,conditions', [
+        ('breached', ('sla_breached = 1',)),
+        ('breaching_24h', ('projected_breach_at IS NOT NULL', 'INTERVAL 24 HOUR')),
+        ('breaching_48h', ('INTERVAL 24 HOUR', 'INTERVAL 48 HOUR')),
+        ('under50', ('sla_pct_consumed < 50',)),
+        ('to75', ('sla_pct_consumed >= 50 AND sla_pct_consumed < 75',)),
+        ('to100', ('sla_pct_consumed >= 75 AND sla_breached = 0',)),
+        ('no_sla', ('sla_pct_consumed IS NULL',)),
+    ])
+    def test_risk_modal_query_matches_its_tile_or_runway_bucket(self, metric, conditions):
+        engine, db = self.engine(rows=[])
+        engine.risk_tickets(metric)
+        sql, params = db.statements[-1]
+        assert 'snoozed = 0' in sql
+        assert 'assignment_group IN (%s)' in sql
+        assert all(condition in sql for condition in conditions)
+        assert params == ['Service Desk']
+
+    def test_silent_breaches_keep_the_alert_log_exclusion(self):
+        engine, db = self.engine(rows=[])
+        engine.risk_tickets('silent_breaches')
+        sql, params = db.statements[-1]
+        assert 'b.sla_breached = 1' in sql
+        assert 'NOT EXISTS' in sql and 'alert_log' in sql
+        assert params == ['Service Desk']
+
+    def test_risk_modal_routes_are_lead_gated(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        assert "@app.get('/api/insights/risk/tickets')" in source
+        assert "@app.get('/api/insights/risk/tickets/export.xlsx')" in source
+
+
+class TestAdminOnlyInsightSections:
+    def engine(self, rows=None, groups=('Service Desk',)):
+        db = RecordingDb(rows)
+        engine = Insights(Ctx(db), list(groups),
+                          parse_range('30d', None, None, TODAY))
+        return engine, db
+
+    def test_sensitive_sections_are_admin_only(self):
+        assert insights.ADMIN_ONLY_SECTIONS == {
+            'quality', 'knowledge', 'health', 'summary'}
+
+    def test_direct_section_route_rejects_non_admins(self, route_body):
+        assert 'ADMIN_ONLY_SECTIONS' in route_body
+        assert "user.get('role') != 'ADMIN'" in route_body
+        assert 'status_code=403' in route_body
+
+    def test_template_uses_route_filtered_sections_for_navigation(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        template = (ROOT / 'web' / 'templates' / 'insights.html').read_text(
+            encoding='utf-8')
+        assert 'sections=visible_sections' in source
+        assert '{% for key, label, _blurb in sections %}' in template
 
     def test_projected_breach_selector_uses_the_scoped_tile_condition(self):
         engine, db = self.engine(rows=[])
