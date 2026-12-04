@@ -1353,12 +1353,28 @@ input.narrow { min-width: 96px; }
 }
 .chart [data-chart-tooltip] { cursor: help; }
 .chart [data-chart-metric] { cursor: pointer; }
+.chart-period-guide.is-active { opacity: 0.62 !important; }
 .chart-hover-tooltip {
-  position: fixed; z-index: 10000; max-width: min(320px, calc(100vw - 24px));
-  padding: 8px 10px; border: 1px solid var(--axis); border-radius: var(--radius-sm);
+  position: fixed; z-index: 10000; min-width: 156px;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 12px; border: 1px solid var(--axis); border-radius: var(--radius);
   color: var(--text-primary); background: var(--surface-1);
-  box-shadow: var(--shadow-2); font-size: 12px; line-height: 1.4;
-  pointer-events: none; overflow-wrap: anywhere;
+  box-shadow: var(--shadow-3); font-size: 12px; line-height: 1.4;
+  pointer-events: none; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.chart-hover-heading {
+  padding: 1px 0 7px; color: var(--text-muted); font-size: 10px;
+  font-weight: 750; text-transform: uppercase;
+}
+.chart-hover-row {
+  display: flex; align-items: baseline; gap: 8px; min-height: 24px;
+}
+.chart-hover-swatch {
+  position: relative; top: -3px; flex: 0 0 14px; width: 14px; height: 3px;
+  border-radius: 2px;
+}
+.chart-hover-row strong { font-size: 16px; line-height: 1.2; }
+.chart-hover-name { color: var(--text-secondary); font-size: 12px; min-width: 0; overflow-wrap: anywhere;
 }
 
 .chart { width: 100%; height: auto; display: block; }

@@ -97,7 +97,7 @@
 {% if data.tiles %}
 <div class="tiles insights-tiles">
   {% for item in data.tiles %}
-    {% if section in ('operations', 'backlog') and item.metric %}
+    {% if section == 'operations' and item.metric %}
   <button class="tile insight-drilldown {{ ('is-' ~ item.tone) if item.tone }}"
           type="button" data-insight-metric="{{ item.metric }}"
       data-insight-section="{{ section }}"
@@ -115,7 +115,7 @@
     {% if item.spark %}<div class="tile-spark">{{ item.spark }}</div>{% endif %}
     {# The note is why the colour is not carrying the state on its own. #}
     {% if item.note %}<div class="note">{{ item.note }}</div>{% endif %}
-  {% if section in ('operations', 'backlog') and item.metric %}
+  {% if section == 'operations' and item.metric %}
   </button>
   {% else %}
   </div>
@@ -124,7 +124,7 @@
 </div>
 {% endif %}
 
-{% if section in ('operations', 'backlog') %}
+{% if section == 'operations' %}
 <dialog class="insight-ticket-dialog" id="insight-ticket-dialog"
   aria-labelledby="insight-ticket-title"
   data-insight-range="{{ window.key }}"
@@ -427,14 +427,50 @@
 
     function show(mark, x, y) {
       activeMark = mark;
-      tooltip.textContent = mark.getAttribute('data-chart-tooltip') || '';
+      tooltip.replaceChildren();
+      var heading = document.createElement('div');
+      heading.className = 'chart-hover-heading';
+      heading.textContent = mark.getAttribute('data-chart-tooltip') || '';
+      tooltip.appendChild(heading);
+
+      var details = [];
+      try {
+        details = JSON.parse(mark.getAttribute('data-chart-details') || '[]');
+      } catch (_error) {}
+      details.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'chart-hover-row';
+        var swatch = document.createElement('span');
+        swatch.className = 'chart-hover-swatch';
+        swatch.style.backgroundColor = item.colour || 'currentColor';
+        var value = document.createElement('strong');
+        value.textContent = item.value === null || item.value === undefined
+          ? '\u2014' : String(item.value);
+        var name = document.createElement('span');
+        name.className = 'chart-hover-name';
+        name.textContent = item.name || '';
+        row.append(swatch, value, name);
+        tooltip.appendChild(row);
+      });
       tooltip.hidden = false;
       position(x, y);
+      togglePeriodGuide(mark, true);
     }
 
     function hide() {
+      if (activeMark) { togglePeriodGuide(activeMark, false); }
       activeMark = null;
       tooltip.hidden = true;
+    }
+
+    function togglePeriodGuide(mark, active) {
+      var svg = mark.ownerSVGElement;
+      var index = mark.getAttribute('data-chart-index');
+      if (!svg || index === null) { return; }
+      svg.querySelectorAll('.chart-period-guide').forEach(function (guide) {
+        guide.classList.toggle('is-active',
+          active && guide.getAttribute('data-chart-index') === index);
+      });
     }
 
     document.addEventListener('pointerover', function (event) {
