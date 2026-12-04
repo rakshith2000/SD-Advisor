@@ -1270,10 +1270,10 @@ input.narrow { min-width: 96px; }
 .insight-ticket-dialog-actions { display: flex; align-items: center; gap: 10px; }
 .insight-ticket-close {
   appearance: none; display: grid; place-items: center;
-  flex: 0 0 40px; width: 40px; height: 40px; margin: 0; padding: 0;
+  flex: 0 0 28px; width: 28px; height: 28px; margin: 0; padding: 0;
   border: 1px solid var(--grid); border-radius: var(--radius-sm);
   color: var(--text-primary); background: var(--surface-1);
-  font: 400 24px/1 var(--font); cursor: pointer;
+  font: 400 18px/1 var(--font); cursor: pointer;
 }
 .insight-ticket-close:hover { background: var(--surface-2); }
 .insight-ticket-dialog-body { max-height: calc(90vh - 76px); overflow: auto; }
@@ -1346,6 +1346,11 @@ input.narrow { min-width: 96px; }
 /* The SVG scales to its column and the viewBox fixes the proportions, so a
    narrow panel gets a smaller chart rather than a cramped one. */
 .chart-holder { width: 100%; overflow: hidden; }
+.chart [data-chart-metric] { cursor: pointer; }
+.chart [data-chart-metric]:hover { filter: brightness(0.9); }
+.chart [data-chart-metric]:focus-visible {
+  outline: none; stroke: var(--text-primary); stroke-width: 2;
+}
 
 .chart { width: 100%; height: auto; display: block; }
 .chart text { font-family: var(--font); }

@@ -95,10 +95,10 @@ def _nice_ceiling(value: float) -> float:
 
 
 def _chrome(width: int, height: int, title: str, description: str,
-            body: str, classes: str = '') -> Markup:
+            body: str, classes: str = '', role: str = 'img') -> Markup:
     return Markup(
         f'<svg class="chart {classes}" viewBox="0 0 {width} {height}" '
-        f'preserveAspectRatio="xMidYMid meet" role="img" '
+        f'preserveAspectRatio="xMidYMid meet" role="{esc(role)}" '
         f'aria-label="{esc(title)}. {esc(description)}">'
         f'<title>{esc(title)}</title><desc>{esc(description)}</desc>'
         f'{body}</svg>')
@@ -260,20 +260,34 @@ def hbar_chart(rows: Sequence[Dict[str, Any]], width: int = 420,
         colour = row.get('colour') or SERIES[0]
         w = max(track * (value / top) if top else 0, 2)
         note = f' - {row["note"]}' if row.get('note') else ''
+        drilldown = row.get('drilldown') or {}
+        metric = drilldown.get('metric')
+        drilldown_value = drilldown.get('value')
+        attributes = ''
+        if metric and drilldown_value is not None:
+            attributes = (
+                ' class="chart-drilldown" role="button" tabindex="0"'
+                f' data-chart-metric="{esc(metric)}"'
+                f' data-chart-value="{esc(drilldown_value)}"'
+                f' data-chart-label="{esc(row["label"])}"'
+                f' aria-label="Show tickets for {esc(row["label"])}"'
+            )
 
         parts.append(_text(label_w - 10, y + bar_h / 2, row['label'], 11,
                            INK2, 'end'))
         parts.append(
             f'<rect x="{label_w}" y="{y}" width="{w:.1f}" height="{bar_h}" '
-            f'rx="4" fill="{colour}"><title>{esc(row["label"])}: '
+            f'rx="4" fill="{colour}"{attributes}><title>{esc(row["label"])}: '
             f'{esc(fmt(value, suffix))}{esc(note)}</title></rect>')
         parts.append(_text(label_w + w + 8, y + bar_h / 2, fmt(value, suffix),
                            11.5, INK, 'start', '600'))
 
+    interactive = any(row.get('drilldown') for row in rows)
     return _chrome(width, height, 'Ranked categories',
                    '; '.join(f'{r["label"]} {fmt(r["value"], suffix)}'
                              for r in rows),
-                   ''.join(parts), 'chart-hbar')
+                   ''.join(parts), 'chart-hbar',
+                   role='group' if interactive else 'img')
 
 
 # ---------------------------------------------------------------------------

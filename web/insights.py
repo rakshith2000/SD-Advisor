@@ -65,6 +65,12 @@ OPERATION_TILE_LABELS = {
     'unassigned': 'Unassigned',
 }
 
+OPERATION_BAR_LABELS = {
+    'owner': 'Pending action owner',
+    'action': 'Suggested next step',
+    'flag': 'Risk flag',
+}
+
 RANGE_NOTES = {
     'operations': 'Current snapshot; the date range does not apply.',
     'backlog': 'Historical trends use this period.',
@@ -357,6 +363,31 @@ class Insights:
                     if 'PROLONGED_INACTIVITY' in flags_of(r)]
         return [r for r in rows if not (r.get('assigned_to') or '').strip()]
 
+    def operation_bar_tickets(self, metric: str, value: str,
+                              base_rows: Optional[Sequence[Dict[str, Any]]] = None
+                              ) -> List[Dict[str, Any]]:
+        """Tickets represented by a category in an Operations bar chart."""
+        if metric not in OPERATION_BAR_LABELS:
+            raise ValueError(f'Unknown Operations chart metric: {metric}')
+
+        if metric == 'owner':
+            if value not in OWNER_LABELS:
+                raise ValueError(f'Unknown pending-action owner: {value}')
+            return [r for r in (base_rows if base_rows is not None else self.board())
+                    if (r.get('pending_action_owner') or 'NONE') == value]
+
+        if metric == 'action':
+            valid_actions = set(ACTION_LABELS) | {'NOT_ANALYSED'}
+            if value not in valid_actions:
+                raise ValueError(f'Unknown suggested action: {value}')
+            return [r for r in (base_rows if base_rows is not None else self.board())
+                    if (r.get('recommended_action') or 'NOT_ANALYSED') == value]
+
+        if value not in FLAG_LABELS:
+            raise ValueError(f'Unknown risk flag: {value}')
+        return [r for r in (base_rows if base_rows is not None else self.board())
+                if value in flags_of(r)]
+
     @staticmethod
     def labels(rows: Sequence[Dict[str, Any]]) -> List[str]:
         out = []
@@ -439,7 +470,8 @@ class Insights:
                           {'label': OWNER_LABELS.get(k, k), 'value': v,
                            'colour': charts.STATUS['critical']
                                      if k == 'SERVICE_DESK'
-                                     else charts.SERIES[0]}
+                                     else charts.SERIES[0],
+                           'drilldown': {'metric': 'owner', 'value': k}}
                           for k, v in sorted(owners.items(),
                                              key=lambda kv: -kv[1])],
                           label_w=110),
@@ -450,7 +482,8 @@ class Insights:
                 panel('Suggested next step',
                       charts.hbar_chart([
                           {'label': ACTION_LABELS.get(k, 'Not yet analysed'),
-                           'value': v}
+                           'value': v,
+                           'drilldown': {'metric': 'action', 'value': k}}
                           for k, v in sorted(actions.items(),
                                              key=lambda kv: -kv[1])],
                           label_w=155),
@@ -462,7 +495,8 @@ class Insights:
                            'colour': charts.STATUS['critical']
                                      if k in ('SLA_BREACHED',
                                               'PROLONGED_INACTIVITY')
-                                     else charts.SERIES[0]}
+                                     else charts.SERIES[0],
+                           'drilldown': {'metric': 'flag', 'value': k}}
                           for k, v in sorted(flag_counts.items(),
                                              key=lambda kv: -kv[1])[:8]],
                           label_w=155),

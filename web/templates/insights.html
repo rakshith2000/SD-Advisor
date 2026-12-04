@@ -277,6 +277,8 @@
         var link = document.createElement('a');
         link.className = 'ticket-id';
         link.href = '/ticket/' + encodeURIComponent(ticket.incident_number);
+        link.target = '_blank';
+        link.rel = 'noopener';
         link.textContent = ticket.incident_number || '';
         incidentCell.appendChild(link);
         row.appendChild(incidentCell);
@@ -294,48 +296,62 @@
       });
     }
 
-    document.querySelectorAll('[data-insight-metric]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        if (controller) { controller.abort(); }
-        controller = new AbortController();
+    function openTickets(trigger) {
+      if (controller) { controller.abort(); }
+      controller = new AbortController();
 
-        var params = new URLSearchParams({metric: button.dataset.insightMetric});
-        if (button.dataset.insightGroup) {
-          params.set('group', button.dataset.insightGroup);
+      var metric = trigger.dataset.insightMetric || trigger.dataset.chartMetric;
+      var value = trigger.dataset.chartValue;
+      var params = new URLSearchParams({metric: metric});
+      var group = trigger.dataset.insightGroup ||
+        document.querySelector('[data-insight-group]')?.dataset.insightGroup;
+      if (group) { params.set('group', group); }
+      if (value !== undefined) { params.set('value', value); }
+
+      title.textContent = trigger.dataset.insightLabel ||
+        trigger.dataset.chartLabel || 'Tickets';
+      count.textContent = '';
+      status.textContent = 'Loading tickets...';
+      status.hidden = false;
+      tableWrap.hidden = true;
+      body.setAttribute('aria-busy', 'true');
+      exportLink.hidden = true;
+      exportLink.href = '/api/insights/operations/tickets/export.xlsx?' + params;
+      dialog.showModal();
+
+      fetch('/api/insights/operations/tickets?' + params, {
+        headers: {Accept: 'application/json'},
+        signal: controller.signal
+      }).then(function (response) {
+        if (!response.ok) { throw new Error('Ticket request failed'); }
+        return response.json();
+      }).then(function (rows) {
+        renderRows(rows);
+        count.textContent = rows.length + ' ticket' + (rows.length === 1 ? '' : 's');
+        status.textContent = rows.length ? '' : 'No tickets match this selection.';
+        status.hidden = rows.length > 0;
+        tableWrap.hidden = rows.length === 0;
+        exportLink.hidden = false;
+      }).catch(function (error) {
+        if (error.name !== 'AbortError') {
+          status.textContent = 'Could not load tickets. Please try again.';
+          status.hidden = false;
         }
-
-        title.textContent = button.dataset.insightLabel || 'Tickets';
-        count.textContent = '';
-        status.textContent = 'Loading tickets...';
-        status.hidden = false;
-        tableWrap.hidden = true;
-        body.setAttribute('aria-busy', 'true');
-        exportLink.hidden = true;
-        exportLink.href = '/api/insights/operations/tickets/export.xlsx?' + params;
-        dialog.showModal();
-
-        fetch('/api/insights/operations/tickets?' + params, {
-          headers: {Accept: 'application/json'},
-          signal: controller.signal
-        }).then(function (response) {
-          if (!response.ok) { throw new Error('Ticket request failed'); }
-          return response.json();
-        }).then(function (rows) {
-          renderRows(rows);
-          count.textContent = rows.length + ' ticket' + (rows.length === 1 ? '' : 's');
-          status.textContent = rows.length ? '' : 'No tickets match this tile.';
-          status.hidden = rows.length > 0;
-          tableWrap.hidden = rows.length === 0;
-          exportLink.hidden = false;
-        }).catch(function (error) {
-          if (error.name !== 'AbortError') {
-            status.textContent = 'Could not load tickets. Please try again.';
-            status.hidden = false;
-          }
-        }).finally(function () {
-          body.setAttribute('aria-busy', 'false');
-        });
+      }).finally(function () {
+        body.setAttribute('aria-busy', 'false');
       });
+    }
+
+    document.addEventListener('click', function (event) {
+      var trigger = event.target.closest('[data-insight-metric], [data-chart-metric]');
+      if (trigger) { openTickets(trigger); }
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') { return; }
+      var trigger = event.target.closest('[data-chart-metric]');
+      if (!trigger) { return; }
+      event.preventDefault();
+      openTickets(trigger);
     });
 
     document.getElementById('insight-ticket-close').addEventListener('click', function () {

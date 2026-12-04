@@ -1161,14 +1161,25 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                       data=data)
 
     def operation_drilldown_rows(user: Dict[str, Any], metric: str,
-                                 group: Optional[str]):
-        if metric not in insights.OPERATION_TILE_LABELS:
+                                 group: Optional[str], value: Optional[str] = None):
+        if (metric not in insights.OPERATION_TILE_LABELS
+                and metric not in insights.OPERATION_BAR_LABELS):
             raise HTTPException(status_code=400, detail='Unknown Operations tile')
 
         groups = narrow_scope(user, group)
         engine = insights.Insights(
             ctx, groups, insights.parse_range(None, None, None))
-        rows = engine.operation_tickets(metric)
+        if metric in insights.OPERATION_TILE_LABELS:
+            rows = engine.operation_tickets(metric)
+        else:
+            if value is None:
+                raise HTTPException(status_code=400,
+                                    detail='Operations chart category is required')
+            try:
+                rows = engine.operation_bar_tickets(metric, value)
+            except ValueError as exc:
+                raise HTTPException(status_code=400,
+                                    detail='Unknown Operations chart category') from exc
         if engine._query_failed:
             raise HTTPException(status_code=503,
                                 detail='Could not load Operations tickets')
@@ -1176,22 +1187,35 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
 
     @app.get('/api/insights/operations/tickets')
     def operation_tickets_api(metric: str, user: Dict[str, Any] = Depends(require_lead),
-                              group: Optional[str] = None):
-        _groups, rows = operation_drilldown_rows(user, metric, group)
+                              group: Optional[str] = None,
+                              value: Optional[str] = None):
+        _groups, rows = operation_drilldown_rows(user, metric, group, value)
         return JSONResponse(json.loads(json.dumps(rows, default=str)))
 
     @app.get('/api/insights/operations/tickets/export.xlsx')
     def operation_tickets_export(metric: str,
                                  user: Dict[str, Any] = Depends(require_lead),
-                                 group: Optional[str] = None):
-        groups, rows = operation_drilldown_rows(user, metric, group)
+                                 group: Optional[str] = None,
+                                 value: Optional[str] = None):
+        groups, rows = operation_drilldown_rows(user, metric, group, value)
         zone = tz_for(user)
+        if metric in insights.OPERATION_TILE_LABELS:
+            filter_label = f"Operations tile: {insights.OPERATION_TILE_LABELS[metric]}"
+        else:
+            if metric == 'owner':
+                category = insights.OWNER_LABELS[value]
+            elif metric == 'action':
+                category = ACTION_LABELS.get(value, 'Not yet analysed')
+            else:
+                category = FLAG_LABELS[value]
+            filter_label = (f"Operations chart: "
+                            f"{insights.OPERATION_BAR_LABELS[metric]} - {category}")
         context = {
             'generated_at': format_dt(utc_now(), zone, '%d %b %Y %H:%M'),
             'timezone': zone_abbreviation(zone),
             'exported_by': user.get('full_name') or user['username'],
             'filters_described': [
-                f"Operations tile: {insights.OPERATION_TILE_LABELS[metric]}",
+                filter_label,
                 f"Queues: {', '.join(groups) if groups else 'none in scope'}",
             ],
         }

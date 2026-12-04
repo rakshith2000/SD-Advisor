@@ -313,6 +313,47 @@ class TestOperationsDrilldown:
             selected = engine.operation_tickets(metric, rows)
             assert [row['incident_number'] for row in selected] == numbers
 
+    def test_bar_categories_select_tickets_by_raw_owner_action_and_flag(self):
+        rows = [
+            {'incident_number': 'INC0001',
+             'pending_action_owner': 'SERVICE_DESK',
+             'recommended_action': 'RESOLVE',
+             'risk_flags': ['SLA_BREACHED']},
+            {'incident_number': 'INC0002',
+             'pending_action_owner': 'CALLER',
+             'recommended_action': 'NO_ACTION_NEEDED',
+             'risk_flags': ['PROLONGED_INACTIVITY']},
+        ]
+        engine, _db = self.engine()
+        expected = {
+            ('owner', 'SERVICE_DESK'): ['INC0001'],
+            ('action', 'NO_ACTION_NEEDED'): ['INC0002'],
+            ('flag', 'SLA_BREACHED'): ['INC0001'],
+        }
+        for (metric, value), numbers in expected.items():
+            selected = engine.operation_bar_tickets(metric, value, rows)
+            assert [row['incident_number'] for row in selected] == numbers
+
+    def test_operations_chart_bars_carry_raw_drilldown_values(self):
+        rows = [{
+            'incident_number': 'INC0001',
+            'pending_action_owner': 'SERVICE_DESK',
+            'recommended_action': 'RESOLVE',
+            'risk_flags': ['SLA_BREACHED'],
+            'assigned_to': 'Asha Rao',
+            'attention_score': 80,
+        }]
+        engine, _db = self.engine(rows=rows)
+        panels = engine.operations()['panels']
+        owner_chart, action_chart, flag_chart = [str(panel['body'])
+                                                 for panel in panels[:3]]
+        assert 'data-chart-metric="owner"' in owner_chart
+        assert 'data-chart-value="SERVICE_DESK"' in owner_chart
+        assert 'data-chart-metric="action"' in action_chart
+        assert 'data-chart-value="RESOLVE"' in action_chart
+        assert 'data-chart-metric="flag"' in flag_chart
+        assert 'data-chart-value="SLA_BREACHED"' in flag_chart
+
     def test_projected_breach_selector_uses_the_scoped_tile_condition(self):
         engine, db = self.engine(rows=[])
         engine.operation_tickets('breaching_48h')
@@ -336,6 +377,10 @@ class TestOperationsDrilldown:
         assert 'id="insight-ticket-close"' in template
         assert 'id="insight-ticket-export"' in template
         assert "'/api/insights/operations/tickets?' + params" in template
+        assert "link.target = '_blank'" in template
+        assert "link.rel = 'noopener'" in template
+        assert 'data-chart-metric' in template
+        assert "params.set('value', value)" in template
 
     def test_modal_table_overrides_global_sticky_header_and_sets_column_widths(self):
         css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
@@ -350,7 +395,7 @@ class TestOperationsDrilldown:
         css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
         close_style = css[css.index('.insight-ticket-close {'):
                           css.index('.insight-ticket-close:hover')]
-        assert 'width: 40px; height: 40px' in close_style
+        assert 'width: 28px; height: 28px' in close_style
         assert 'place-items: center' in close_style
 
     def test_api_and_export_routes_are_lead_gated(self):
@@ -428,6 +473,22 @@ class TestCharts:
     def test_marks_carry_a_hover_title(self):
         assert '<title>Caller: 9</title>' in str(
             charts.hbar_chart([{'label': 'Caller', 'value': 9}]))
+
+    def test_horizontal_bar_drilldown_marks_are_keyboard_buttons(self):
+        svg = str(charts.hbar_chart([{
+            'label': 'Our team', 'value': 3,
+            'drilldown': {'metric': 'owner', 'value': 'SERVICE_DESK'},
+        }]))
+        assert 'role="group"' in svg
+        assert 'role="button" tabindex="0"' in svg
+        assert 'data-chart-metric="owner"' in svg
+        assert 'data-chart-value="SERVICE_DESK"' in svg
+        assert 'data-chart-label="Our team"' in svg
+
+    def test_horizontal_bars_without_drilldown_remain_noninteractive(self):
+        svg = str(charts.hbar_chart([{'label': 'Caller', 'value': 9}]))
+        assert 'role="img"' in svg
+        assert 'data-chart-metric=' not in svg
 
     @pytest.mark.parametrize('maker', [
         lambda: charts.line_chart(['a', 'b'],
