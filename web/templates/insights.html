@@ -97,11 +97,15 @@
 {% if data.tiles %}
 <div class="tiles insights-tiles">
   {% for item in data.tiles %}
-  {% if section == 'operations' and item.metric %}
+    {% if section in ('operations', 'backlog') and item.metric %}
   <button class="tile insight-drilldown {{ ('is-' ~ item.tone) if item.tone }}"
           type="button" data-insight-metric="{{ item.metric }}"
+      data-insight-section="{{ section }}"
           data-insight-label="{{ item.label }}"
           data-insight-group="{{ request.query_params.get('group') or '' }}"
+      data-insight-range="{{ window.key }}"
+      data-insight-from="{{ window.start if window.is_custom else '' }}"
+      data-insight-to="{{ window.end if window.is_custom else '' }}"
           aria-haspopup="dialog" aria-controls="insight-ticket-dialog">
   {% else %}
   <div class="tile {{ ('is-' ~ item.tone) if item.tone }}">
@@ -111,7 +115,7 @@
     {% if item.spark %}<div class="tile-spark">{{ item.spark }}</div>{% endif %}
     {# The note is why the colour is not carrying the state on its own. #}
     {% if item.note %}<div class="note">{{ item.note }}</div>{% endif %}
-  {% if section == 'operations' and item.metric %}
+  {% if section in ('operations', 'backlog') and item.metric %}
   </button>
   {% else %}
   </div>
@@ -120,9 +124,12 @@
 </div>
 {% endif %}
 
-{% if section == 'operations' %}
+{% if section in ('operations', 'backlog') %}
 <dialog class="insight-ticket-dialog" id="insight-ticket-dialog"
-        aria-labelledby="insight-ticket-title">
+  aria-labelledby="insight-ticket-title"
+  data-insight-range="{{ window.key }}"
+  data-insight-from="{{ window.start if window.is_custom else '' }}"
+  data-insight-to="{{ window.end if window.is_custom else '' }}">
   <div class="insight-ticket-dialog-head">
     <div>
       <h2 id="insight-ticket-title">Tickets</h2>
@@ -138,28 +145,15 @@
     <p class="insight-ticket-status" id="insight-ticket-status" role="status"
        aria-live="polite">Select an Operations tile.</p>
     <div class="insight-ticket-table-wrap" id="insight-ticket-table-wrap" hidden>
-      <table class="data">
-        <thead>
-          <tr>
-            <th>Incident</th>
-            <th>Short description</th>
-            <th>Assignment group</th>
-            <th>Assigned to</th>
-            <th>State</th>
-            <th>Age</th>
-            <th>Idle</th>
-            <th class="num">Score</th>
-            <th>Pending action</th>
-            <th>SLA</th>
-            <th>Suggested step</th>
-          </tr>
-        </thead>
+      <table class="data" id="insight-ticket-table">
+        <thead id="insight-ticket-head"></thead>
         <tbody id="insight-ticket-rows"></tbody>
       </table>
     </div>
   </div>
 </dialog>
 {% endif %}
+<div class="chart-hover-tooltip" id="chart-hover-tooltip" role="tooltip" hidden></div>
 
 <div class="panel-grid">
   {% for item in data.panels %}
@@ -257,6 +251,8 @@
     var status = document.getElementById('insight-ticket-status');
     var body = dialog.querySelector('.insight-ticket-dialog-body');
     var tableWrap = document.getElementById('insight-ticket-table-wrap');
+    var table = document.getElementById('insight-ticket-table');
+    var tableHead = document.getElementById('insight-ticket-head');
     var tableBody = document.getElementById('insight-ticket-rows');
     var exportLink = document.getElementById('insight-ticket-export');
     var controller = null;
@@ -269,7 +265,22 @@
       row.appendChild(cell);
     }
 
-    function renderRows(rows) {
+    function renderHeadings(headings) {
+      var row = document.createElement('tr');
+      headings.forEach(function (heading) {
+        var cell = document.createElement('th');
+        cell.textContent = heading;
+        row.appendChild(cell);
+      });
+      tableHead.replaceChildren(row);
+    }
+
+    function renderTicketRows(rows) {
+      table.classList.add('is-ticket-list');
+      table.classList.remove('is-backlog-detail');
+      renderHeadings(['Incident', 'Short description', 'Assignment group',
+        'Assigned to', 'State', 'Age', 'Idle', 'Score', 'Pending action',
+        'SLA', 'Suggested step']);
       tableBody.replaceChildren();
       rows.forEach(function (ticket) {
         var row = document.createElement('tr');
@@ -296,10 +307,24 @@
       });
     }
 
+    function renderDetailRows(detail) {
+      table.classList.add('is-backlog-detail');
+      table.classList.remove('is-ticket-list');
+      renderHeadings(detail.columns || []);
+      tableBody.replaceChildren();
+      (detail.rows || []).forEach(function (values) {
+        var row = document.createElement('tr');
+        values.forEach(function (value) { appendCell(row, value); });
+        tableBody.appendChild(row);
+      });
+    }
+
     function openTickets(trigger) {
       if (controller) { controller.abort(); }
       controller = new AbortController();
 
+      var section = trigger.dataset.insightSection ||
+        trigger.dataset.chartSection || 'operations';
       var metric = trigger.dataset.insightMetric || trigger.dataset.chartMetric;
       var value = trigger.dataset.chartValue;
       var params = new URLSearchParams({metric: metric});
@@ -307,6 +332,16 @@
         document.querySelector('[data-insight-group]')?.dataset.insightGroup;
       if (group) { params.set('group', group); }
       if (value !== undefined) { params.set('value', value); }
+      var period = trigger.dataset.chartPeriod;
+      var series = trigger.dataset.chartSeries;
+      var range = trigger.dataset.insightRange || dialog.dataset.insightRange;
+      var fromDate = trigger.dataset.insightFrom || dialog.dataset.insightFrom;
+      var toDate = trigger.dataset.insightTo || dialog.dataset.insightTo;
+      if (period) { params.set('period', period); }
+      if (series) { params.set('series', series); }
+      if (range) { params.set('range', range); }
+      if (fromDate) { params.set('from', fromDate); }
+      if (toDate) { params.set('to', toDate); }
 
       title.textContent = trigger.dataset.insightLabel ||
         trigger.dataset.chartLabel || 'Tickets';
@@ -316,21 +351,32 @@
       tableWrap.hidden = true;
       body.setAttribute('aria-busy', 'true');
       exportLink.hidden = true;
-      exportLink.href = '/api/insights/operations/tickets/export.xlsx?' + params;
+      var endpoint = section === 'backlog'
+        ? '/api/insights/backlog/details'
+        : '/api/insights/operations/tickets';
+      exportLink.href = endpoint + '/export.xlsx?' + params;
       dialog.showModal();
 
-      fetch('/api/insights/operations/tickets?' + params, {
+      fetch(endpoint + '?' + params, {
         headers: {Accept: 'application/json'},
         signal: controller.signal
       }).then(function (response) {
         if (!response.ok) { throw new Error('Ticket request failed'); }
         return response.json();
-      }).then(function (rows) {
-        renderRows(rows);
-        count.textContent = rows.length + ' ticket' + (rows.length === 1 ? '' : 's');
-        status.textContent = rows.length ? '' : 'No tickets match this selection.';
-        status.hidden = rows.length > 0;
-        tableWrap.hidden = rows.length === 0;
+      }).then(function (data) {
+        var rowCount;
+        if (section === 'backlog') {
+          renderDetailRows(data);
+          rowCount = data.count || 0;
+          count.textContent = rowCount + ' detail row' + (rowCount === 1 ? '' : 's');
+        } else {
+          renderTicketRows(data);
+          rowCount = data.length;
+          count.textContent = rowCount + ' ticket' + (rowCount === 1 ? '' : 's');
+        }
+        status.textContent = rowCount ? '' : 'No details match this selection.';
+        status.hidden = rowCount > 0;
+        tableWrap.hidden = rowCount === 0;
         exportLink.hidden = false;
       }).catch(function (error) {
         if (error.name !== 'AbortError') {
@@ -364,6 +410,52 @@
     dialog.addEventListener('close', function () {
       if (controller) { controller.abort(); }
       body.setAttribute('aria-busy', 'false');
+    });
+  })();
+
+  (function () {
+    var tooltip = document.getElementById('chart-hover-tooltip');
+    if (!tooltip) { return; }
+    var activeMark = null;
+
+    function position(x, y) {
+      var left = Math.min(x + 14, window.innerWidth - tooltip.offsetWidth - 8);
+      var top = Math.min(y + 14, window.innerHeight - tooltip.offsetHeight - 8);
+      tooltip.style.left = Math.max(8, left) + 'px';
+      tooltip.style.top = Math.max(8, top) + 'px';
+    }
+
+    function show(mark, x, y) {
+      activeMark = mark;
+      tooltip.textContent = mark.getAttribute('data-chart-tooltip') || '';
+      tooltip.hidden = false;
+      position(x, y);
+    }
+
+    function hide() {
+      activeMark = null;
+      tooltip.hidden = true;
+    }
+
+    document.addEventListener('pointerover', function (event) {
+      var mark = event.target.closest('[data-chart-tooltip]');
+      if (mark) { show(mark, event.clientX, event.clientY); }
+    });
+    document.addEventListener('pointermove', function (event) {
+      var mark = event.target.closest('[data-chart-tooltip]');
+      if (mark && mark === activeMark) { position(event.clientX, event.clientY); }
+    });
+    document.addEventListener('pointerout', function (event) {
+      if (activeMark && !activeMark.contains(event.relatedTarget)) { hide(); }
+    });
+    document.addEventListener('focusin', function (event) {
+      var mark = event.target.closest('[data-chart-tooltip]');
+      if (!mark) { return; }
+      var rect = mark.getBoundingClientRect();
+      show(mark, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+    document.addEventListener('focusout', function (event) {
+      if (activeMark && activeMark === event.target) { hide(); }
     });
   })();
 </script>

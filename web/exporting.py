@@ -218,6 +218,71 @@ def truncate(rows: Sequence[Dict[str, Any]]) -> tuple:
     return list(rows[:MAX_ROWS]), len(rows) - MAX_ROWS
 
 
+def build_table_workbook(title: str, headings: Sequence[str],
+                         rows: Sequence[Sequence[Any]],
+                         context: Dict[str, Any]) -> bytes:
+    """Export a generic insight detail table with its scope and provenance."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+    except ImportError as exc:                                  # pragma: no cover
+        raise ExportUnavailable(
+            'Excel export needs the openpyxl package, which is not installed '
+            'on this server.') from exc
+
+    kept = list(rows[:MAX_ROWS])
+    dropped = max(0, len(rows) - len(kept))
+    book = Workbook()
+    sheet = book.active
+    sheet.title = 'Details'
+    sheet.append(list(headings))
+
+    header_font = Font(bold=True, color='FFFFFF')
+    header_fill = PatternFill('solid', fgColor='2F4F6F')
+    for cell in sheet[1]:
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(vertical='center', wrap_text=True)
+
+    for row in kept:
+        sheet.append(list(row))
+
+    sheet.freeze_panes = 'A2'
+    sheet.auto_filter.ref = sheet.dimensions
+    for index, heading in enumerate(headings, start=1):
+        values = [str(sheet.cell(row, index).value or '')
+                  for row in range(1, min(sheet.max_row, 100) + 1)]
+        width = min(max(14, max((len(value) for value in values), default=0) + 2), 48)
+        sheet.column_dimensions[get_column_letter(index)].width = width
+
+    about = book.create_sheet('About')
+    about.column_dimensions['A'].width = 24
+    about.column_dimensions['B'].width = 90
+    entries = [
+        ('Report', title),
+        ('Generated at', context.get('generated_at')),
+        ('Exported by', context.get('exported_by')),
+        ('Rows', len(kept)),
+    ]
+    entries.extend(('Filter applied', line)
+                   for line in context.get('filters_described') or [])
+    if dropped:
+        entries.append(('TRUNCATED',
+                        f'{dropped} further row(s) were omitted; export cap is '
+                        f'{MAX_ROWS}.'))
+    for label, value in entries:
+        about.append([label, value])
+    for row in about.iter_rows(min_col=1, max_col=1):
+        row[0].font = Font(bold=True)
+    for row in about.iter_rows(min_col=2, max_col=2):
+        row[0].alignment = Alignment(wrap_text=True, vertical='top')
+
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
 # ---------------------------------------------------------------------------
 # Excel
 # ---------------------------------------------------------------------------

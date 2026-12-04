@@ -1233,6 +1233,78 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                        'spreadsheetml.sheet',
             headers={'Content-Disposition': f'attachment; filename="{name}"'})
 
+    def backlog_detail_data(user: Dict[str, Any], metric: str,
+                            group: Optional[str], range_key: Optional[str],
+                            from_date: Optional[str], to_date: Optional[str],
+                            period: Optional[str], series: Optional[str],
+                            value: Optional[str]):
+        groups = narrow_scope(user, group)
+        window = insights.parse_range(range_key, from_date, to_date)
+        engine = insights.Insights(ctx, groups, window)
+        try:
+            data = engine.backlog_details(metric, period, series, value)
+        except ValueError as exc:
+            raise HTTPException(status_code=400,
+                                detail='Invalid Backlog Health selection') from exc
+        if engine._query_failed:
+            raise HTTPException(status_code=503,
+                                detail='Could not load Backlog Health details')
+        return groups, window, data
+
+    @app.get('/api/insights/backlog/details')
+    def backlog_details_api(metric: str,
+                            user: Dict[str, Any] = Depends(require_lead),
+                            group: Optional[str] = None,
+                            range_key: Optional[str] = Query(None, alias='range'),
+                            from_date: Optional[str] = Query(None, alias='from'),
+                            to_date: Optional[str] = Query(None, alias='to'),
+                            period: Optional[str] = None,
+                            series: Optional[str] = None,
+                            value: Optional[str] = None):
+        _groups, _window, data = backlog_detail_data(
+            user, metric, group, range_key, from_date, to_date,
+            period, series, value)
+        return JSONResponse(json.loads(json.dumps(data, default=str)))
+
+    @app.get('/api/insights/backlog/details/export.xlsx')
+    def backlog_details_export(metric: str,
+                               user: Dict[str, Any] = Depends(require_lead),
+                               group: Optional[str] = None,
+                               range_key: Optional[str] = Query(None, alias='range'),
+                               from_date: Optional[str] = Query(None, alias='from'),
+                               to_date: Optional[str] = Query(None, alias='to'),
+                               period: Optional[str] = None,
+                               series: Optional[str] = None,
+                               value: Optional[str] = None):
+        groups, window, data = backlog_detail_data(
+            user, metric, group, range_key, from_date, to_date,
+            period, series, value)
+        context = {
+            'generated_at': format_dt(utc_now(), tz_for(user), '%d %b %Y %H:%M'),
+            'exported_by': user.get('full_name') or user['username'],
+            'filters_described': [
+                f"Range: {window.label}",
+                f"Queues: {', '.join(groups) if groups else 'none in scope'}",
+                *([f'Period: {period}'] if period else []),
+                *([f'Series: {series}'] if series else []),
+                *([f'Queue: {value}'] if metric == 'queue_average' and value else []),
+            ],
+        }
+        try:
+            body = exporting.build_table_workbook(
+                data['title'], data['columns'], data['rows'], context)
+        except exporting.ExportUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        name = exporting.filename(f'backlog-{metric}', 'xlsx', group)
+        log.warning('%s exported %d Backlog detail row(s) for %s (%s)',
+                    user['username'], data['count'], metric,
+                    ', '.join(groups) or 'no groups in scope')
+        return Response(
+            content=body,
+            media_type='application/vnd.openxmlformats-officedocument.'
+                       'spreadsheetml.sheet',
+            headers={'Content-Disposition': f'attachment; filename="{name}"'})
+
     # -----------------------------------------------------------------
     # agents & accuracy
     # -----------------------------------------------------------------

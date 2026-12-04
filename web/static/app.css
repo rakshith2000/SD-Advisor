@@ -1279,37 +1279,37 @@ input.narrow { min-width: 96px; }
 .insight-ticket-dialog-body { max-height: calc(90vh - 76px); overflow: auto; }
 .insight-ticket-status { margin: 0; padding: 24px; color: var(--text-secondary); }
 .insight-ticket-table-wrap { overflow: auto; }
-.insight-ticket-table-wrap table.data {
+.insight-ticket-table-wrap table.data.is-ticket-list {
   width: 1708px; min-width: 1708px; margin: 0; table-layout: fixed;
 }
-.insight-ticket-table-wrap table.data th { position: sticky; top: 0; z-index: 2; }
-.insight-ticket-table-wrap table.data th:nth-child(1),
-.insight-ticket-table-wrap table.data td:nth-child(1) { width: 130px; }
-.insight-ticket-table-wrap table.data th:nth-child(2),
-.insight-ticket-table-wrap table.data td:nth-child(2) { width: 300px; }
-.insight-ticket-table-wrap table.data th:nth-child(3),
-.insight-ticket-table-wrap table.data td:nth-child(3) { width: 160px; }
-.insight-ticket-table-wrap table.data th:nth-child(4),
-.insight-ticket-table-wrap table.data td:nth-child(4) { width: 150px; }
-.insight-ticket-table-wrap table.data th:nth-child(5),
-.insight-ticket-table-wrap table.data td:nth-child(5) { width: 120px; }
-.insight-ticket-table-wrap table.data th:nth-child(6),
-.insight-ticket-table-wrap table.data td:nth-child(6),
-.insight-ticket-table-wrap table.data th:nth-child(7),
-.insight-ticket-table-wrap table.data td:nth-child(7) { width: 150px; }
-.insight-ticket-table-wrap table.data th:nth-child(8),
-.insight-ticket-table-wrap table.data td:nth-child(8) { width: 78px; }
-.insight-ticket-table-wrap table.data th:nth-child(9),
-.insight-ticket-table-wrap table.data td:nth-child(9) { width: 175px; }
-.insight-ticket-table-wrap table.data th:nth-child(10),
-.insight-ticket-table-wrap table.data td:nth-child(10) { width: 120px; }
-.insight-ticket-table-wrap table.data th:nth-child(11),
-.insight-ticket-table-wrap table.data td:nth-child(11) { width: 175px; }
-.insight-ticket-table-wrap table.data td:nth-child(1),
-.insight-ticket-table-wrap table.data td:nth-child(6),
-.insight-ticket-table-wrap table.data td:nth-child(7),
-.insight-ticket-table-wrap table.data td:nth-child(8),
-.insight-ticket-table-wrap table.data td:nth-child(10) { white-space: nowrap; }
+.insight-ticket-table-wrap table.data.is-ticket-list th { position: sticky; top: 0; z-index: 2; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(1),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(1) { width: 130px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(2),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(2) { width: 300px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(3),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(3) { width: 160px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(4),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(4) { width: 150px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(5),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(5) { width: 120px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(6),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(6),
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(7),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(7) { width: 150px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(8),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(8) { width: 78px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(9),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(9) { width: 175px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(10),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(10) { width: 120px; }
+.insight-ticket-table-wrap table.data.is-ticket-list th:nth-child(11),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(11) { width: 175px; }
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(1),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(6),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(7),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(8),
+.insight-ticket-table-wrap table.data.is-ticket-list td:nth-child(10) { white-space: nowrap; }
 
 @media (max-width: 620px) {
   .insight-ticket-dialog { width: 100vw; max-height: 94vh; }
@@ -1350,6 +1350,15 @@ input.narrow { min-width: 96px; }
 .chart [data-chart-metric]:hover { filter: brightness(0.9); }
 .chart [data-chart-metric]:focus-visible {
   outline: none; stroke: var(--text-primary); stroke-width: 2;
+}
+.chart [data-chart-tooltip] { cursor: help; }
+.chart [data-chart-metric] { cursor: pointer; }
+.chart-hover-tooltip {
+  position: fixed; z-index: 10000; max-width: min(320px, calc(100vw - 24px));
+  padding: 8px 10px; border: 1px solid var(--axis); border-radius: var(--radius-sm);
+  color: var(--text-primary); background: var(--surface-1);
+  box-shadow: var(--shadow-2); font-size: 12px; line-height: 1.4;
+  pointer-events: none; overflow-wrap: anywhere;
 }
 
 .chart { width: 100%; height: auto; display: block; }

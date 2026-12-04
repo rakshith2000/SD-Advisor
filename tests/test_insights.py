@@ -354,6 +354,81 @@ class TestOperationsDrilldown:
         assert 'data-chart-metric="flag"' in flag_chart
         assert 'data-chart-value="SLA_BREACHED"' in flag_chart
 
+
+class TestBacklogDrilldown:
+    def engine(self, rows=None, groups=('Service Desk',)):
+        db = RecordingDb(rows)
+        engine = Insights(Ctx(db), list(groups),
+                          parse_range('30d', None, None, TODAY))
+        return engine, db
+
+    def test_backlog_tiles_and_charts_carry_drilldown_metadata(self):
+        rows = [{
+            'day': TODAY, 'tickets': 4, 'newly': 2, 'retired': 1,
+            'b1': 2, 'b2': 1, 'b3': 1, 'b4': 0, 'p90': 12,
+            'median_age': 8, 'assignment_group': 'Service Desk',
+            'avg_open': 4,
+        }]
+        engine, _db = self.engine(rows=rows)
+        data = engine.backlog()
+        assert [tile['metric'] for tile in data['tiles']] == list(
+            insights.BACKLOG_TILE_LABELS)
+
+        line, flow, bands, queue = [str(panel['body'])
+                                    for panel in data['panels']]
+        assert 'data-chart-metric="aged_day"' in line
+        assert 'data-chart-period="2026-11-04"' in line
+        assert 'data-chart-tooltip="04 Nov · Aged tickets: 4"' in line
+        assert 'data-chart-metric="flow_day"' in flow
+        assert 'data-chart-series="Newly aged"' in flow
+        assert 'data-chart-metric="age_band"' in bands
+        assert 'data-chart-series="5-10 days"' in bands
+        assert 'data-chart-metric="queue_average"' in queue
+        assert 'data-chart-value="Service Desk"' in queue
+
+    def test_hover_labels_show_on_line_and_vertical_bar_marks(self):
+        line = str(charts.line_chart(
+            ['04 Nov'], [{'name': 'Aged tickets', 'values': [4]}]))
+        bars = str(charts.bar_chart(
+            ['04 Nov'], [{'name': 'Newly aged', 'values': [2]}]))
+        assert 'data-chart-tooltip="04 Nov · Aged tickets: 4"' in line
+        assert 'data-chart-tooltip="04 Nov · Newly aged: 2"' in bars
+
+    def test_insights_has_a_visible_chart_hover_tooltip(self):
+        template = (ROOT / 'web' / 'templates' / 'insights.html').read_text(
+            encoding='utf-8')
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        assert 'id="chart-hover-tooltip"' in template
+        assert "document.addEventListener('pointermove'" in template
+        assert '.chart-hover-tooltip {' in css
+
+    def test_backlog_period_detail_is_date_and_queue_scoped(self):
+        engine, db = self.engine(rows=[])
+        detail = engine.backlog_details('aged_day', period='2026-10-30')
+        sql, params = db.statements[-1]
+        assert detail['columns'][0] == ('assignment_group', 'Queue')
+        assert 'WHERE day = %s AND assignment_group IN (%s)' in sql
+        assert params == [datetime.date(2026, 10, 30), 'Service Desk']
+
+    def test_flow_and_age_band_choose_only_known_rollup_columns(self):
+        engine, db = self.engine(rows=[])
+        engine.backlog_details('flow_day', period='2026-10-30',
+                               series='Retired')
+        assert 'retired AS tickets' in db.statements[-1][0]
+        engine.backlog_details('age_band', period='2026-10-30',
+                               series='20-30 days')
+        assert 'band_20_30 AS tickets' in db.statements[-1][0]
+
+    def test_queue_average_requires_a_queue_in_scope(self):
+        engine, _db = self.engine(rows=[])
+        with pytest.raises(ValueError, match='outside the current scope'):
+            engine.backlog_details('queue_average', value='Network Operations')
+
+    def test_backlog_detail_routes_are_lead_gated(self):
+        source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
+        assert "@app.get('/api/insights/backlog/details')" in source
+        assert "@app.get('/api/insights/backlog/details/export.xlsx')" in source
+
     def test_projected_breach_selector_uses_the_scoped_tile_condition(self):
         engine, db = self.engine(rows=[])
         engine.operation_tickets('breaching_48h')
@@ -376,7 +451,9 @@ class TestOperationsDrilldown:
         assert 'id="insight-ticket-dialog"' in template
         assert 'id="insight-ticket-close"' in template
         assert 'id="insight-ticket-export"' in template
-        assert "'/api/insights/operations/tickets?' + params" in template
+        assert "'/api/insights/operations/tickets'" in template
+        assert "'/api/insights/backlog/details'" in template
+        assert "fetch(endpoint + '?' + params" in template
         assert "link.target = '_blank'" in template
         assert "link.rel = 'noopener'" in template
         assert 'data-chart-metric' in template
@@ -384,12 +461,21 @@ class TestOperationsDrilldown:
 
     def test_modal_table_overrides_global_sticky_header_and_sets_column_widths(self):
         css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
-        modal_table = css[css.index('.insight-ticket-table-wrap table.data {'):
+        modal_table = css[css.index('.insight-ticket-table-wrap table.data.is-ticket-list {'):
                           css.index('@media (max-width: 620px)',
-                                    css.index('.insight-ticket-table-wrap table.data {'))]
+                                    css.index('.insight-ticket-table-wrap table.data.is-ticket-list {'))]
         assert 'table-layout: fixed' in modal_table
         assert 'position: sticky; top: 0' in modal_table
         assert 'white-space: nowrap' in modal_table
+
+    def test_backlog_detail_table_does_not_inherit_ticket_column_widths(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        template = (
+            ROOT / 'web' / 'templates' / 'insights.html'
+        ).read_text(encoding='utf-8')
+        assert "table.classList.add('is-backlog-detail')" in template
+        assert '.insight-ticket-table-wrap table.data.is-backlog-detail {' not in css
+        assert '.insight-ticket-table-wrap table.data.is-ticket-list {' in css
 
     def test_modal_close_control_has_a_fixed_icon_button_box(self):
         css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')

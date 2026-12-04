@@ -112,6 +112,36 @@ def _text(x: float, y: float, value: Any, size: float = 11,
             f'dominant-baseline="middle">{esc(value)}</text>')
 
 
+def _mark_attributes(tooltip: str, drilldown: Optional[Dict[str, Any]] = None,
+                     period: Optional[str] = None,
+                     series: Optional[str] = None,
+                     label: Optional[str] = None) -> str:
+    """Attributes shared by chart marks with hover details or drilldowns."""
+    attributes = f' data-chart-tooltip="{esc(tooltip)}"'
+    if not drilldown:
+        return attributes
+
+    metric = drilldown.get('metric')
+    if not metric:
+        return attributes
+
+    attributes += (
+        ' class="chart-drilldown" role="button" tabindex="0"'
+        f' data-chart-metric="{esc(metric)}"'
+        f' data-chart-label="{esc(label if label is not None else tooltip)}"'
+        f' aria-label="Show details for {esc(tooltip)}"'
+    )
+    if drilldown.get('section'):
+        attributes += f' data-chart-section="{esc(drilldown["section"])}"'
+    if drilldown.get('value') is not None:
+        attributes += f' data-chart-value="{esc(drilldown["value"])}"'
+    if period is not None:
+        attributes += f' data-chart-period="{esc(period)}"'
+    if series is not None:
+        attributes += f' data-chart-series="{esc(series)}"'
+    return attributes
+
+
 def _gridlines(x0: float, x1: float, ticks: Sequence[Tuple[float, Any]],
                label_x: float) -> str:
     out = []
@@ -183,18 +213,18 @@ def line_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
 
     for index, entry in enumerate(series):
         colour = entry.get('colour') or SERIES[index % len(SERIES)]
-        points = [(px(i), py(v)) for i, v in enumerate(entry['values'])
-                  if v is not None]
+        points = [(i, px(i), py(v), v)
+                  for i, v in enumerate(entry['values']) if v is not None]
         if not points:
             continue
         path = ' '.join(f'{"M" if i == 0 else "L"}{x:.1f},{y:.1f}'
-                        for i, (x, y) in enumerate(points))
+                        for i, (_index, x, y, _value) in enumerate(points))
 
         if entry.get('area'):
             # A wash, never a saturated block.
             parts.append(
-                f'<path d="{path} L{points[-1][0]:.1f},{plot_bottom:.1f} '
-                f'L{points[0][0]:.1f},{plot_bottom:.1f} Z" fill="{colour}" '
+                f'<path d="{path} L{points[-1][1]:.1f},{plot_bottom:.1f} '
+                f'L{points[0][1]:.1f},{plot_bottom:.1f} Z" fill="{colour}" '
                 f'opacity="0.10"/>')
 
         parts.append(f'<path d="{path}" fill="none" stroke="{colour}" '
@@ -203,18 +233,26 @@ def line_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
 
         # A 2px line is impossible to hover, so each point gets an invisible
         # target big enough to actually hit.
-        for i, (x, y) in enumerate(points):
+        for i, x, y, value in points:
             label = labels[i] if i < len(labels) else ''
+            periods = entry.get('periods') or labels
+            period = periods[i] if i < len(periods) else label
+            tooltip = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
+            attributes = _mark_attributes(
+                tooltip, entry.get('drilldown'), period=str(period),
+                series=entry['name'])
             parts.append(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="9" fill="transparent">'
-                f'<title>{esc(label)}: '
-                f'{esc(fmt(entry["values"][i], suffix))}</title></circle>')
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="9" fill="transparent"'
+                f'{attributes}><title>{esc(tooltip)}</title></circle>')
 
-        x, y = points[-1]
+        i, x, y, value = points[-1]
+        label = labels[i] if i < len(labels) else ''
+        tooltip = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
         parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{MARKER_R}" '
                      f'fill="{colour}" stroke="{SURFACE}" '
+                     f'pointer-events="none" '
                      f'stroke-width="{RING}"/>')
-        parts.append(_text(x - 9, y - 14, fmt(entry['values'][-1], suffix),
+        parts.append(_text(x - 9, y - 14, fmt(value, suffix),
                            12, INK, 'end', '700'))
 
     step = max(1, (len(labels) - 1) // 4 or 1)
@@ -260,18 +298,9 @@ def hbar_chart(rows: Sequence[Dict[str, Any]], width: int = 420,
         colour = row.get('colour') or SERIES[0]
         w = max(track * (value / top) if top else 0, 2)
         note = f' - {row["note"]}' if row.get('note') else ''
-        drilldown = row.get('drilldown') or {}
-        metric = drilldown.get('metric')
-        drilldown_value = drilldown.get('value')
-        attributes = ''
-        if metric and drilldown_value is not None:
-            attributes = (
-                ' class="chart-drilldown" role="button" tabindex="0"'
-                f' data-chart-metric="{esc(metric)}"'
-                f' data-chart-value="{esc(drilldown_value)}"'
-                f' data-chart-label="{esc(row["label"])}"'
-                f' aria-label="Show tickets for {esc(row["label"])}"'
-            )
+        tooltip = f'{row["label"]}: {fmt(value, suffix)}{note}'
+        attributes = _mark_attributes(tooltip, row.get('drilldown'),
+                          series=row['label'], label=row['label'])
 
         parts.append(_text(label_w - 10, y + bar_h / 2, row['label'], 11,
                            INK2, 'end'))
@@ -330,14 +359,19 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                     continue
                 h = plot_h * value / top
                 colour = entry.get('colour') or RAMP[depth % len(RAMP)]
+                periods = entry.get('periods') or labels
+                period = periods[index] if index < len(periods) else label
+                tooltip = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
+                attributes = _mark_attributes(
+                    tooltip, entry.get('drilldown'), period=str(period),
+                    series=entry['name'])
                 # The gap in the surface colour separates segments. Never a
                 # stroke around the mark - that is ink which is not data.
                 parts.append(
                     f'<rect x="{centre - bar_w / 2:.1f}" '
                     f'y="{cursor - h:.1f}" width="{bar_w:.1f}" '
-                    f'height="{max(h - GAP, 1):.1f}" rx="2" fill="{colour}">'
-                    f'<title>{esc(label)} {DOT} {esc(entry["name"])}: '
-                    f'{esc(fmt(value, suffix))}</title></rect>')
+                    f'height="{max(h - GAP, 1):.1f}" rx="2" fill="{colour}"'
+                    f'{attributes}><title>{esc(tooltip)}</title></rect>')
                 cursor -= h
         else:
             group_w = count * bar_w + (count - 1) * GAP
@@ -346,12 +380,17 @@ def bar_chart(labels: Sequence[str], series: Sequence[Dict[str, Any]],
                 h = plot_h * value / top
                 colour = entry.get('colour') or SERIES[depth % len(SERIES)]
                 x = centre - group_w / 2 + depth * (bar_w + GAP)
+                periods = entry.get('periods') or labels
+                period = periods[index] if index < len(periods) else label
+                tooltip = f'{label} {DOT} {entry["name"]}: {fmt(value, suffix)}'
+                attributes = _mark_attributes(
+                    tooltip, entry.get('drilldown'), period=str(period),
+                    series=entry['name'])
                 parts.append(
                     f'<rect x="{x:.1f}" y="{plot_bottom - h:.1f}" '
                     f'width="{bar_w:.1f}" height="{max(h, 1):.1f}" rx="3" '
-                    f'fill="{colour}">'
-                    f'<title>{esc(label)} {DOT} {esc(entry["name"])}: '
-                    f'{esc(fmt(value, suffix))}</title></rect>')
+                    f'fill="{colour}"{attributes}>'
+                    f'<title>{esc(tooltip)}</title></rect>')
 
     step = max(1, len(labels) // 6 or 1)
     for index in range(0, len(labels), step):

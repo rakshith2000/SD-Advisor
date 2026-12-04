@@ -71,6 +71,27 @@ OPERATION_BAR_LABELS = {
     'flag': 'Risk flag',
 }
 
+BACKLOG_TILE_LABELS = {
+    'aged_latest': 'Aged at latest rollup',
+    'mean_queue_median': 'Mean queue median',
+    'highest_queue_p90': 'Highest queue p90',
+    'flow_range': 'Arrived / retired',
+}
+
+BACKLOG_CHART_LABELS = {
+    'aged_day': 'Aged backlog by queue',
+    'flow_day': 'Arrived against retired by queue',
+    'age_band': 'Ageing band by queue',
+    'queue_average': 'Average open by queue over time',
+}
+
+BACKLOG_BAND_COLUMNS = {
+    '5-10 days': ('band_5_10', '5-10 days'),
+    '10-20 days': ('band_10_20', '10-20 days'),
+    '20-30 days': ('band_20_30', '20-30 days'),
+    '30+ days': ('band_30_plus', '30+ days'),
+}
+
 RANGE_NOTES = {
     'operations': 'Current snapshot; the date range does not apply.',
     'backlog': 'Historical trends use this period.',
@@ -388,6 +409,126 @@ class Insights:
         return [r for r in (base_rows if base_rows is not None else self.board())
                 if value in flags_of(r)]
 
+    def backlog_details(self, metric: str, period: Optional[str] = None,
+                        series: Optional[str] = None,
+                        value: Optional[str] = None) -> Dict[str, Any]:
+        """Return the scoped queue/day rows behind a Backlog Health metric."""
+        if metric not in BACKLOG_TILE_LABELS and metric not in BACKLOG_CHART_LABELS:
+            raise ValueError(f'Unknown Backlog Health metric: {metric}')
+
+        def result(title, columns, rows):
+            return {
+                'title': title,
+                'columns': columns,
+                'rows': [[str(row.get(key) if row.get(key) is not None else '—')
+                          for key, _label in columns] for row in rows],
+                'count': len(rows),
+            }
+
+        clause, params = self.scope()
+
+        if metric in ('aged_latest', 'mean_queue_median', 'highest_queue_p90'):
+            latest = self.one(f"""
+                SELECT MAX(day) AS day FROM signal_daily
+                 WHERE day BETWEEN %s AND %s {clause}
+            """, [self.window.start, self.window.end] + params).get('day')
+            if not latest:
+                rows = []
+            else:
+                rows = self.query(f"""
+                    SELECT assignment_group, tickets, median_age_days, p90_age_days
+                      FROM signal_daily
+                     WHERE day = %s {clause}
+                     ORDER BY assignment_group
+                """, [latest] + params)
+
+            if metric == 'aged_latest':
+                return result(BACKLOG_TILE_LABELS[metric], [
+                    ('assignment_group', 'Queue'), ('tickets', 'Aged tickets'),
+                    ('median_age_days', 'Median age (days)'),
+                    ('p90_age_days', 'P90 age (days)'),
+                ], rows)
+            if metric == 'mean_queue_median':
+                return result(BACKLOG_TILE_LABELS[metric], [
+                    ('assignment_group', 'Queue'),
+                    ('median_age_days', 'Median age (days)'),
+                    ('tickets', 'Aged tickets'),
+                ], rows)
+            return result(BACKLOG_TILE_LABELS[metric], [
+                ('assignment_group', 'Queue'),
+                ('p90_age_days', 'P90 age (days)'),
+                ('tickets', 'Aged tickets'),
+            ], sorted(rows, key=lambda row: row.get('p90_age_days') or 0,
+                      reverse=True))
+
+        if metric == 'flow_range':
+            rows = self.query(f"""
+                SELECT day, SUM(newly_aged) AS newly_aged,
+                       SUM(retired) AS retired
+                  FROM signal_daily
+                 WHERE day BETWEEN %s AND %s {clause}
+                 GROUP BY day ORDER BY day
+            """, [self.window.start, self.window.end] + params)
+            return result(BACKLOG_TILE_LABELS[metric], [
+                ('day', 'Date'), ('newly_aged', 'Newly aged'),
+                ('retired', 'Retired'),
+            ], rows)
+
+        if metric == 'queue_average':
+            if not value or value not in self.groups:
+                raise ValueError('Queue is outside the current scope')
+            rows = self.query("""
+                SELECT day, tickets FROM signal_daily
+                 WHERE day BETWEEN %s AND %s AND assignment_group = %s
+                 ORDER BY day
+            """, [self.window.start, self.window.end, value])
+            return result(BACKLOG_CHART_LABELS[metric], [
+                ('day', 'Date'), ('tickets', 'Open tickets'),
+            ], rows)
+
+        if not period:
+            raise ValueError('A chart period is required')
+        try:
+            selected_day = datetime.datetime.strptime(period, '%Y-%m-%d').date()
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Invalid chart period') from exc
+        if not self.window.start <= selected_day <= self.window.end:
+            raise ValueError('Chart period is outside the selected range')
+
+        if metric == 'aged_day':
+            rows = self.query(f"""
+                SELECT assignment_group, tickets, median_age_days, p90_age_days
+                  FROM signal_daily
+                 WHERE day = %s {clause}
+                 ORDER BY assignment_group
+            """, [selected_day] + params)
+            return result(BACKLOG_CHART_LABELS[metric], [
+                ('assignment_group', 'Queue'), ('tickets', 'Aged tickets'),
+                ('median_age_days', 'Median age (days)'),
+                ('p90_age_days', 'P90 age (days)'),
+            ], rows)
+
+        if metric == 'flow_day':
+            flow_columns = {'Newly aged': ('newly_aged', 'Newly aged'),
+                            'Retired': ('retired', 'Retired')}
+            if series not in flow_columns:
+                raise ValueError('Unknown flow series')
+            column, label = flow_columns[series]
+        else:
+            if series not in BACKLOG_BAND_COLUMNS:
+                raise ValueError('Unknown ageing band')
+            column, label = BACKLOG_BAND_COLUMNS[series]
+
+        rows = self.query(f"""
+            SELECT assignment_group, {column} AS tickets
+              FROM signal_daily
+             WHERE day = %s {clause}
+             ORDER BY assignment_group
+        """, [selected_day] + params)
+        return result(f'{label} on {selected_day}', [
+            ('assignment_group', 'Queue'), ('tickets', 'Tickets'),
+        ], rows)
+
     @staticmethod
     def labels(rows: Sequence[Dict[str, Any]]) -> List[str]:
         out = []
@@ -539,6 +680,7 @@ class Insights:
             return self._awaiting_rollup()
 
         labels = self.labels(rows)
+        periods = [str(row['day']) for row in rows]
         tickets = [int(r['tickets'] or 0) for r in rows]
         newly = [int(r['newly'] or 0) for r in rows]
         retired = [int(r['retired'] or 0) for r in rows]
@@ -552,13 +694,21 @@ class Insights:
 
         bands = [
             {'name': '5-10 days', 'values': [int(r['b1'] or 0) for r in rows],
-             'colour': charts.RAMP[0]},
+             'colour': charts.RAMP[0],
+             'periods': periods,
+             'drilldown': {'section': 'backlog', 'metric': 'age_band'}},
             {'name': '10-20 days', 'values': [int(r['b2'] or 0) for r in rows],
-             'colour': charts.RAMP[1]},
+             'colour': charts.RAMP[1],
+             'periods': periods,
+             'drilldown': {'section': 'backlog', 'metric': 'age_band'}},
             {'name': '20-30 days', 'values': [int(r['b3'] or 0) for r in rows],
-             'colour': charts.RAMP[2]},
+             'colour': charts.RAMP[2],
+             'periods': periods,
+             'drilldown': {'section': 'backlog', 'metric': 'age_band'}},
             {'name': '30+ days', 'values': [int(r['b4'] or 0) for r in rows],
-             'colour': charts.RAMP[3]},
+             'colour': charts.RAMP[3],
+             'periods': periods,
+             'drilldown': {'section': 'backlog', 'metric': 'age_band'}},
         ]
 
         clause, params = self.scope()
@@ -575,30 +725,43 @@ class Insights:
                 tile('Aged at latest rollup', tickets[-1],
                      f'as of {last_label}; {abs(change)} '
                      f'{"fewer" if change <= 0 else "more"} than {first_label}',
-                     'good' if change <= 0 else 'serious', spark=tickets),
+                     'good' if change <= 0 else 'serious', spark=tickets,
+                     metric='aged_latest'),
                 tile('Mean queue median',
                      days_text(rows[-1].get('median_age')),
-                     'unweighted mean of each queue median; not a pooled median'),
+                     'unweighted mean of each queue median; not a pooled median',
+                     metric='mean_queue_median'),
                 tile('Highest queue p90', days_text(p90_now),
                      f'was {days_text(p90_then)}; worst queue, not pooled p90',
-                     'critical' if p90_now > p90_then else 'good'),
+                     'critical' if p90_now > p90_then else 'good',
+                     metric='highest_queue_p90'),
                 tile('Arrived / retired', f'{sum(newly)} / {sum(retired)}',
                      'across the whole range',
-                     'good' if sum(retired) >= sum(newly) else 'serious'),
+                     'good' if sum(retired) >= sum(newly) else 'serious',
+                     metric='flow_range'),
             ],
             'panels': [
                 panel('Aged backlog',
                       charts.line_chart(
                           labels,
                           [{'name': 'Aged tickets', 'values': tickets,
-                            'area': True}], height=230),
+                                                        'area': True,
+                                                        'periods': periods,
+                                                        'drilldown': {'section': 'backlog',
+                                                                                    'metric': 'aged_day'}}], height=230),
                       'daily count past the aged threshold', 'half'),
                 panel('Arrived against retired',
                       charts.bar_chart(labels, [
                           {'name': 'Newly aged', 'values': newly,
-                           'colour': charts.SERIES[1]},
+                           'colour': charts.SERIES[1],
+                           'periods': periods,
+                           'drilldown': {'section': 'backlog',
+                                         'metric': 'flow_day'}},
                           {'name': 'Retired', 'values': retired,
-                           'colour': charts.SERIES[0]}], height=230),
+                           'colour': charts.SERIES[0],
+                           'periods': periods,
+                           'drilldown': {'section': 'backlog',
+                                         'metric': 'flow_day'}}], height=230),
                       'same unit, one axis', 'half',
                       legend=[{'name': 'Newly aged',
                                'colour': charts.SERIES[1]},
@@ -619,7 +782,10 @@ class Insights:
                 panel('Average open by queue',
                       charts.hbar_chart(
                           [{'label': q['assignment_group'],
-                            'value': float(q['avg_open'] or 0)}
+                                                        'value': float(q['avg_open'] or 0),
+                                                        'drilldown': {'section': 'backlog',
+                                                                                    'metric': 'queue_average',
+                                                                                    'value': q['assignment_group']}}
                            for q in queues], label_w=150),
                       'mean daily count over the full range; absent queue-days count as zero',
                       'half'),
