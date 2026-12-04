@@ -1256,7 +1256,7 @@ input.narrow { min-width: 96px; }
 .insights-tiles .insight-drilldown:hover { color: inherit; text-decoration: none; }
 
 .insight-ticket-dialog {
-  width: min(96vw, 1440px); max-width: none; max-height: 90vh; padding: 0;
+  width: min(96vw, 1760px); max-width: none; max-height: 90vh; padding: 0;
   overflow: hidden; color: var(--text-primary); background: var(--surface-1);
   border: 1px solid var(--grid); border-radius: var(--radius);
 }
@@ -1269,7 +1269,8 @@ input.narrow { min-width: 96px; }
 .insight-ticket-dialog-head p { margin: 2px 0 0; }
 .insight-ticket-dialog-actions { display: flex; align-items: center; gap: 10px; }
 .insight-ticket-close {
-  display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  appearance: none; display: grid; place-items: center;
+  flex: 0 0 40px; width: 40px; height: 40px; margin: 0; padding: 0;
   border: 1px solid var(--grid); border-radius: var(--radius-sm);
   color: var(--text-primary); background: var(--surface-1);
   font: 400 24px/1 var(--font); cursor: pointer;
@@ -1278,7 +1279,37 @@ input.narrow { min-width: 96px; }
 .insight-ticket-dialog-body { max-height: calc(90vh - 76px); overflow: auto; }
 .insight-ticket-status { margin: 0; padding: 24px; color: var(--text-secondary); }
 .insight-ticket-table-wrap { overflow: auto; }
-.insight-ticket-table-wrap table { min-width: 1050px; margin: 0; }
+.insight-ticket-table-wrap table.data {
+  width: 1708px; min-width: 1708px; margin: 0; table-layout: fixed;
+}
+.insight-ticket-table-wrap table.data th { position: sticky; top: 0; z-index: 2; }
+.insight-ticket-table-wrap table.data th:nth-child(1),
+.insight-ticket-table-wrap table.data td:nth-child(1) { width: 130px; }
+.insight-ticket-table-wrap table.data th:nth-child(2),
+.insight-ticket-table-wrap table.data td:nth-child(2) { width: 300px; }
+.insight-ticket-table-wrap table.data th:nth-child(3),
+.insight-ticket-table-wrap table.data td:nth-child(3) { width: 160px; }
+.insight-ticket-table-wrap table.data th:nth-child(4),
+.insight-ticket-table-wrap table.data td:nth-child(4) { width: 150px; }
+.insight-ticket-table-wrap table.data th:nth-child(5),
+.insight-ticket-table-wrap table.data td:nth-child(5) { width: 120px; }
+.insight-ticket-table-wrap table.data th:nth-child(6),
+.insight-ticket-table-wrap table.data td:nth-child(6),
+.insight-ticket-table-wrap table.data th:nth-child(7),
+.insight-ticket-table-wrap table.data td:nth-child(7) { width: 150px; }
+.insight-ticket-table-wrap table.data th:nth-child(8),
+.insight-ticket-table-wrap table.data td:nth-child(8) { width: 78px; }
+.insight-ticket-table-wrap table.data th:nth-child(9),
+.insight-ticket-table-wrap table.data td:nth-child(9) { width: 175px; }
+.insight-ticket-table-wrap table.data th:nth-child(10),
+.insight-ticket-table-wrap table.data td:nth-child(10) { width: 120px; }
+.insight-ticket-table-wrap table.data th:nth-child(11),
+.insight-ticket-table-wrap table.data td:nth-child(11) { width: 175px; }
+.insight-ticket-table-wrap table.data td:nth-child(1),
+.insight-ticket-table-wrap table.data td:nth-child(6),
+.insight-ticket-table-wrap table.data td:nth-child(7),
+.insight-ticket-table-wrap table.data td:nth-child(8),
+.insight-ticket-table-wrap table.data td:nth-child(10) { white-space: nowrap; }
 
 @media (max-width: 620px) {
   .insight-ticket-dialog { width: 100vw; max-height: 94vh; }

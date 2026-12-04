@@ -337,6 +337,22 @@ class TestOperationsDrilldown:
         assert 'id="insight-ticket-export"' in template
         assert "'/api/insights/operations/tickets?' + params" in template
 
+    def test_modal_table_overrides_global_sticky_header_and_sets_column_widths(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        modal_table = css[css.index('.insight-ticket-table-wrap table.data {'):
+                          css.index('@media (max-width: 620px)',
+                                    css.index('.insight-ticket-table-wrap table.data {'))]
+        assert 'table-layout: fixed' in modal_table
+        assert 'position: sticky; top: 0' in modal_table
+        assert 'white-space: nowrap' in modal_table
+
+    def test_modal_close_control_has_a_fixed_icon_button_box(self):
+        css = (ROOT / 'web' / 'static' / 'app.css').read_text(encoding='utf-8')
+        close_style = css[css.index('.insight-ticket-close {'):
+                          css.index('.insight-ticket-close:hover')]
+        assert 'width: 40px; height: 40px' in close_style
+        assert 'place-items: center' in close_style
+
     def test_api_and_export_routes_are_lead_gated(self):
         source = (ROOT / 'web' / 'app.py').read_text(encoding='utf-8')
         assert "@app.get('/api/insights/operations/tickets')" in source
