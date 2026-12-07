@@ -57,17 +57,20 @@ def navbar(env, groups, selected=None, role='LEAD', path='/board'):
         request=Req(path), user={'role': role, 'full_name': 'A Lead',
                                  'username': 'lead'},
         nav_groups=groups, nav_group=selected,
+        nav_groups_selected=[selected] if selected else [],
         shadow_mode=False, customer='Example',
         display_tz='UTC', display_tz_label='UTC', display_tz_abbrev='UTC',
         timezone_options=[], allow_user_timezone=False, now=None)
 
 
 def options(html):
-    """The values offered by the group selector, in order."""
-    block = re.search(r'<select id="group-select".*?</select>', html, re.S)
+    """The values offered by the group checkbox selector, in order."""
+    block = re.search(r'<div id="group-picker-popover".*?</div>\s*<button', html, re.S)
     if not block:
-        return None
-    return re.findall(r'<option value="([^"]*)"', block.group(0))
+        if 'id="group-picker-popover"' not in html:
+            return None
+        return re.findall(r'<input type="checkbox" value="([^"]+)" class="group-checkbox"', html)
+    return re.findall(r'<input type="checkbox" value="([^"]+)" class="group-checkbox"', block.group(0))
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +79,7 @@ def options(html):
 
 class TestTheSelector:
     def test_it_lists_the_accounts_own_queues(self, env):
-        assert options(navbar(env, [SD, DS])) == ['', SD, DS]
+        assert options(navbar(env, [SD, DS])) == [SD, DS]
 
     def test_it_offers_nothing_outside_the_scope(self, env):
         """The list is per account, so a queue absent from it is a queue this
@@ -89,8 +92,8 @@ class TestTheSelector:
 
     def test_the_current_choice_is_marked_selected(self, env):
         html = navbar(env, [SD, DS], selected=DS)
-        block = re.search(rf'<option value="{DS}"[^>]*>', html).group(0)
-        assert 'selected' in block
+        block = re.search(rf'<input type="checkbox" value="{DS}"[^>]*>', html).group(0)
+        assert 'checked' in block
 
     def test_a_single_queue_is_text_rather_than_a_dropdown(self, env):
         """A select with one option looks like a choice and is not one."""
@@ -107,7 +110,7 @@ class TestTheSelector:
     def test_an_administrator_is_offered_every_queue(self, env):
         """Their scope is the whole estate, so the same template produces the
         full list without a special case."""
-        assert options(navbar(env, [SD, DS, NW], role='ADMIN')) == ['', SD, DS, NW]
+        assert options(navbar(env, [SD, DS, NW], role='ADMIN')) == [SD, DS, NW]
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +145,7 @@ class TestTheChoiceTravels:
         and an empty board reads as a clean queue rather than a stale
         filter."""
         html = navbar(env, [SD, DS])
-        handler = html[html.index('function selectGroup'):]
+        handler = html[html.index('function applyGroupSelection'):]
         assert "searchParams.delete('agent')" in handler
 
 
