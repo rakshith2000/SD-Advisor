@@ -349,6 +349,27 @@ class UserStore:
         return self.db.query_one(
             'SELECT * FROM advisor_user WHERE username = %s', (username.strip(),))
 
+    def find_by_identity(self, identity: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Find an existing account by external identity or local username.
+
+        Used before initial scope derivation so ServiceNow membership is queried
+        only for a genuinely new account, never merely for a later login.
+        """
+        external_id = identity.get('external_id')
+        if external_id:
+            row = self.db.query_one(
+                'SELECT * FROM advisor_user WHERE external_id = %s', (external_id,))
+            if row:
+                return row
+
+        username = (identity.get('username') or '').strip()
+        if username:
+            row = self.db.query_one(
+                'SELECT * FROM advisor_user WHERE username = %s', (username,))
+            if row and row.get('external_id') is None:
+                return row
+        return None
+
     def set_timezone(self, username: str, zone: Optional[str]) -> bool:
         """Record someone's display timezone. Returns False if it was refused.
 
@@ -407,6 +428,8 @@ class UserStore:
             'role': role,
             'assignment_groups': ', '.join(assignment_groups) if assignment_groups else None,
             'role_source': source,
+            'groups_source': source,
+            'groups_synced_at': None,
             'role_changed_at': utc_now(),
         }, conditions=[{'col': 'id', 'op': 'eq', 'val': current['id']}])
 
@@ -509,7 +532,10 @@ class UserStore:
             'email': email.strip() or None,
             'password_hash': hash_password(password),
             'role': role,
+            'role_source': 'MANUAL',
+            'groups_source': 'MANUAL',
             'assignment_groups': assignment_groups or None,
+            'groups_synced_at': None,
             'active': 1,
             'created_at': utc_now(),
         })
@@ -547,9 +573,11 @@ class UserStore:
 
     def visible_groups(self, user: Dict[str, Any],
                        all_groups: List[str]) -> List[str]:
+        if self._unrestricted(user):
+            return list(all_groups)
         scoped = {g.strip().lower() for g in (user.get('groups') or []) if g.strip()}
         if not scoped:
-            return list(all_groups) if self._unrestricted(user) else []
+            return []
         # Intersect rather than return the raw scope: a group that has been
         # renamed in ServiceNow should drop out of the filter rather than be
         # sent to MySQL as a value that matches nothing.
@@ -562,7 +590,9 @@ class UserStore:
         users and to nobody else - it belongs to no queue, so it cannot be in
         a scoped user's queue.
         """
+        if self._unrestricted(user):
+            return True
         scoped = {g.strip().lower() for g in (user.get('groups') or []) if g.strip()}
         if not scoped:
-            return self._unrestricted(user)
+            return False
         return (group or '').strip().lower() in scoped

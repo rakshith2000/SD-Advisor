@@ -64,6 +64,12 @@ class TestVisibleGroups:
         keyhole."""
         assert store.visible_groups(user('ADMIN'), ALL_GROUPS) == ALL_GROUPS
 
+    def test_admin_with_a_stored_scope_still_sees_everything(self, store):
+        """Administrator access is estate-wide. A stored or inherited ServiceNow
+        scope must not narrow an ADMIN after manual group maintenance."""
+        assert store.visible_groups(
+            user('ADMIN', ['Service Desk']), ALL_GROUPS) == ALL_GROUPS
+
     def test_viewer_with_no_scope_sees_nothing(self, store):
         """The inversion. An auto-provisioned account starts entitled to
         nothing, not to the whole estate."""
@@ -115,6 +121,10 @@ class TestCanSeeGroup:
 
     def test_unrestricted_admin_sees_any_group(self, store):
         assert store.can_see_group(user('ADMIN'), 'Network Operations')
+
+    def test_admin_scope_never_narrows_record_access(self, store):
+        assert store.can_see_group(
+            user('ADMIN', ['Service Desk']), 'Network Operations')
 
     def test_unrestricted_lead_sees_none(self, store):
         assert not store.can_see_group(user('LEAD'), 'Network Operations')

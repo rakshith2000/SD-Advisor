@@ -484,14 +484,18 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                 log.info('Refused an unprovisioned account: %s', identity['username'])
                 return render(request, 'no_access.html', identity=identity, user=None)
         else:
-            groups, source = _initial_scope(identity)
+            existing = users.find_by_identity(identity)
+            if existing is None:
+                groups, source = _initial_scope(identity)
+            else:
+                groups, source = None, 'MANUAL'
+
             account = users.jit_upsert(
                 identity,
                 default_role=str(ctx.settings.get('auth.oidc.default_role', 'VIEWER')),
                 default_groups=groups,
                 groups_source=source,
-                refresh_groups=bool(ctx.settings.get(
-                    'auth.oidc.refresh_scope_on_login', False)))
+                refresh_groups=False)
 
         if not account or not account.get('active'):
             log.info('Single sign-on succeeded for a disabled account: %s',

@@ -289,6 +289,18 @@ class TestScopeProvenance:
         assert db.rows[0]['role'] == 'VIEWER'
         assert db.rows[0]['role_source'] == 'MANUAL'
 
+    def test_manual_role_edit_marks_group_scope_manual(self):
+        db = FakeDb([account(role='LEAD', groups_source='SERVICENOW',
+                             assignment_groups='Service Desk')])
+        store = UserStore(db)
+
+        store.set_role('jane.doe', 'ADMIN',
+                       ['Service Desk', 'Network Operations'], source='MANUAL')
+
+        assert db.rows[0]['groups_source'] == 'MANUAL'
+        assert db.rows[0]['groups_synced_at'] is None
+        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
+
     def test_an_administrator_set_scope_survives_a_refresh(self):
         """The reason groups_source exists. Reverting a deliberate grant on
         the holder's next sign-in is not reported as a bug - they just
