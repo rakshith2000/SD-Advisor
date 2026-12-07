@@ -52,9 +52,8 @@ class TestVisibleGroups:
         assert store.visible_groups(
             user(groups=['Service Desk']), ALL_GROUPS) == ['Service Desk']
 
-    def test_manually_provisioned_lead_with_no_scope_sees_everything(self, store):
-        """A manually provisioned or promoted lead is estate-wide by default."""
-        assert store.visible_groups(user('LEAD'), ALL_GROUPS) == ALL_GROUPS
+    def test_lead_with_no_scope_sees_nothing(self, store):
+        assert store.visible_groups(user('LEAD'), ALL_GROUPS) == []
 
     def test_admin_with_no_scope_sees_everything(self, store):
         """The one role an empty scope widens for. An administrator decides
@@ -73,11 +72,10 @@ class TestVisibleGroups:
         nothing, not to the whole estate."""
         assert store.visible_groups(user('VIEWER'), ALL_GROUPS) == []
 
-    def test_privileged_roles_are_widened_by_an_empty_scope(self, store):
-        """ADMIN and manually provisioned LEAD roles see all tracked groups."""
+    def test_only_admin_is_widened_by_an_empty_scope(self, store):
         widened = [role for role in ('ADMIN', 'LEAD', 'VIEWER')
                    if store.visible_groups(user(role), ALL_GROUPS)]
-        assert widened == ['ADMIN', 'LEAD']
+        assert widened == ['ADMIN']
 
     def test_viewer_with_a_scope_sees_it(self, store):
         assert store.visible_groups(
@@ -101,7 +99,7 @@ class TestVisibleGroups:
         follows the empty-scope rule for the role rather than being treated as
         a list with entries in it."""
         assert store.visible_groups(user('ADMIN', ['', '  ']), ALL_GROUPS) == ALL_GROUPS
-        assert store.visible_groups(user('LEAD', ['', '  ']), ALL_GROUPS) == ALL_GROUPS
+        assert store.visible_groups(user('LEAD', ['', '  ']), ALL_GROUPS) == []
         assert store.visible_groups(user('VIEWER', ['', '  ']), ALL_GROUPS) == []
 
 
@@ -123,8 +121,8 @@ class TestCanSeeGroup:
         assert store.can_see_group(
             user('ADMIN', ['Service Desk']), 'Network Operations')
 
-    def test_unrestricted_lead_sees_any_group(self, store):
-        assert store.can_see_group(user('LEAD'), 'Network Operations')
+    def test_unrestricted_lead_sees_none(self, store):
+        assert not store.can_see_group(user('LEAD'), 'Network Operations')
 
     def test_unrestricted_viewer_sees_none(self, store):
         assert not store.can_see_group(user('VIEWER'), 'Network Operations')
@@ -140,7 +138,7 @@ class TestCanSeeGroup:
         ones who hold it, which is also why they are the only ones who can
         notice it has no owner."""
         assert store.can_see_group(user('ADMIN'), group)
-        assert store.can_see_group(user('LEAD'), group)
+        assert not store.can_see_group(user('LEAD'), group)
         assert not store.can_see_group(user(groups=['Service Desk']), group)
         assert not store.can_see_group(user('VIEWER'), group)
 

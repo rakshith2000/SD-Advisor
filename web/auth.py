@@ -443,7 +443,7 @@ class UserStore:
                     f'{username} is the only active administrator. Promote another '
                     f'account before changing this one.')
 
-        if role in {'ADMIN', 'LEAD'} and source == 'MANUAL':
+        if role == 'ADMIN' and source == 'MANUAL':
             effective_groups = all_groups if all_groups is not None else assignment_groups
         else:
             effective_groups = assignment_groups
@@ -524,9 +524,9 @@ class UserStore:
                            conditions=[{'col': 'id', 'op': 'eq', 'val': row['id']}])
             return self.live(row['username'])
 
-        privileged = default_role.upper() in {'ADMIN', 'LEAD'}
-        initial_groups = (all_groups if all_groups is not None else None) if privileged else default_groups
-        initial_source = 'MANUAL' if privileged else (groups_source if default_groups else 'MANUAL')
+        is_admin = default_role.upper() == 'ADMIN'
+        initial_groups = all_groups if is_admin else (default_groups if default_role.upper() == 'VIEWER' else None)
+        initial_source = 'MANUAL' if is_admin or not initial_groups else (groups_source if default_groups else 'MANUAL')
         self.db.insert('advisor_user', {
             'username': identity['username'],
             'external_id': external_id,
@@ -555,7 +555,7 @@ class UserStore:
                assignment_groups: str = '',
                all_groups: Optional[List[str]] = None) -> int:
         role = (role or '').strip().upper()
-        effective_groups = (all_groups if all_groups is not None else None) if role in {'ADMIN', 'LEAD'} else (assignment_groups or None)
+        effective_groups = (all_groups if all_groups is not None else None) if role == 'ADMIN' else (assignment_groups or None)
         return self.db.insert('advisor_user', {
             'username': username.strip(),
             'full_name': full_name.strip() or username.strip(),
@@ -599,12 +599,7 @@ class UserStore:
         account in that state so it can be fixed deliberately rather than
         discovered by someone staring at an empty page.
         """
-        role = (user.get('role') or '').upper()
-        if role == 'ADMIN':
-            return True
-        if role == 'LEAD':
-            return not any(g.strip() for g in (user.get('groups') or []))
-        return False
+        return (user.get('role') or '').upper() == 'ADMIN'
 
     def visible_groups(self, user: Dict[str, Any],
                        all_groups: List[str]) -> List[str]:

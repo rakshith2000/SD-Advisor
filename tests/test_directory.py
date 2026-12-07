@@ -345,7 +345,7 @@ class TestScopeProvenance:
                        all_groups=['Service Desk', 'Network Operations'])
 
         assert db.rows[0]['role'] == 'LEAD'
-        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
+        assert db.rows[0]['assignment_groups'] == 'Service Desk'
         assert db.rows[0]['groups_source'] == 'MANUAL'
 
     def test_lead_provisioned_by_jit_does_not_store_derived_groups(self):
@@ -358,7 +358,7 @@ class TestScopeProvenance:
                          all_groups=['Service Desk', 'Network Operations'])
 
         assert db.rows[0]['role'] == 'LEAD'
-        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
+        assert db.rows[0]['assignment_groups'] is None
         assert db.rows[0]['groups_source'] == 'MANUAL'
 
     def test_an_administrator_set_scope_survives_a_refresh(self):

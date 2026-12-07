@@ -138,7 +138,7 @@ class Dispatcher:
             return True
         scope = {g.lower() for g in cls._scope_of(user)}
         if not scope:
-            return role == 'LEAD'
+            return False
         return str(group or '').strip().lower() in scope
 
     def leads_for(self, assignment_groups: Optional[List[str]] = None) -> List[Dict[str, Any]]:
