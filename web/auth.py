@@ -424,9 +424,12 @@ class UserStore:
                     f'{username} is the only active administrator. Promote another '
                     f'account before changing this one.')
 
+        effective_groups = (assignment_groups
+                            if role not in {'ADMIN', 'LEAD'} or source != 'MANUAL'
+                            else None)
         self.db.update('advisor_user', {
             'role': role,
-            'assignment_groups': ', '.join(assignment_groups) if assignment_groups else None,
+            'assignment_groups': ', '.join(effective_groups) if effective_groups else None,
             'role_source': source,
             'groups_source': source,
             'groups_synced_at': None,
@@ -500,6 +503,9 @@ class UserStore:
                            conditions=[{'col': 'id', 'op': 'eq', 'val': row['id']}])
             return self.live(row['username'])
 
+        privileged = default_role.upper() in {'ADMIN', 'LEAD'}
+        initial_groups = None if privileged else default_groups
+        initial_source = 'MANUAL' if privileged else (groups_source if default_groups else 'MANUAL')
         self.db.insert('advisor_user', {
             'username': identity['username'],
             'external_id': external_id,
@@ -509,9 +515,9 @@ class UserStore:
             'role': default_role,
             'auth_source': 'OIDC',
             'role_source': 'MANUAL',
-            'groups_source': groups_source if default_groups else 'MANUAL',
-            'assignment_groups': ', '.join(default_groups) if default_groups else None,
-            'groups_synced_at': now if (default_groups and groups_source == 'SERVICENOW') else None,
+            'groups_source': initial_source,
+            'assignment_groups': ', '.join(initial_groups) if initial_groups else None,
+            'groups_synced_at': now if (initial_groups and initial_source == 'SERVICENOW') else None,
             'active': 1,
             'last_login_at': now,
             'last_seen_idp_at': now,
@@ -519,13 +525,15 @@ class UserStore:
         })
         log.info('Provisioned %r as %s from single sign-on, scope=%s (%s)',
                  identity['username'], default_role,
-                 ', '.join(default_groups) if default_groups else 'none',
-                 groups_source if default_groups else 'none')
+                 ', '.join(initial_groups) if initial_groups else 'all',
+                 initial_source)
         return self.live(identity['username'])
 
     def create(self, username: str, password: str, full_name: str = '',
                email: str = '', role: str = 'LEAD',
                assignment_groups: str = '') -> int:
+        role = (role or '').strip().upper()
+        effective_groups = None if role in {'ADMIN', 'LEAD'} else (assignment_groups or None)
         return self.db.insert('advisor_user', {
             'username': username.strip(),
             'full_name': full_name.strip() or username.strip(),
@@ -534,7 +542,7 @@ class UserStore:
             'role': role,
             'role_source': 'MANUAL',
             'groups_source': 'MANUAL',
-            'assignment_groups': assignment_groups or None,
+            'assignment_groups': effective_groups,
             'groups_synced_at': None,
             'active': 1,
             'created_at': utc_now(),
@@ -569,7 +577,12 @@ class UserStore:
         account in that state so it can be fixed deliberately rather than
         discovered by someone staring at an empty page.
         """
-        return user.get('role') == 'ADMIN'
+        role = (user.get('role') or '').upper()
+        if role == 'ADMIN':
+            return True
+        if role == 'LEAD':
+            return not any(g.strip() for g in (user.get('groups') or []))
+        return False
 
     def visible_groups(self, user: Dict[str, Any],
                        all_groups: List[str]) -> List[str]:

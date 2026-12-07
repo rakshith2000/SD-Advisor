@@ -133,9 +133,12 @@ class Dispatcher:
         can see one queue in the UI but receives three by email is still a
         disclosure; it just happens where nobody is looking.
         """
+        role = (user.get('role') or '').upper()
+        if role == 'ADMIN':
+            return True
         scope = {g.lower() for g in cls._scope_of(user)}
         if not scope:
-            return user.get('role') == 'ADMIN'
+            return role == 'LEAD'
         return str(group or '').strip().lower() in scope
 
     def leads_for(self, assignment_groups: Optional[List[str]] = None) -> List[Dict[str, Any]]:

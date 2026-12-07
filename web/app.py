@@ -485,14 +485,18 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                 return render(request, 'no_access.html', identity=identity, user=None)
         else:
             existing = users.find_by_identity(identity)
+            default_role = str(ctx.settings.get('auth.oidc.default_role', 'VIEWER')).upper()
             if existing is None:
-                groups, source = _initial_scope(identity)
+                if default_role in {'ADMIN', 'LEAD'}:
+                    groups, source = None, 'MANUAL'
+                else:
+                    groups, source = _initial_scope(identity)
             else:
                 groups, source = None, 'MANUAL'
 
             account = users.jit_upsert(
                 identity,
-                default_role=str(ctx.settings.get('auth.oidc.default_role', 'VIEWER')),
+                default_role=default_role,
                 default_groups=groups,
                 groups_source=source,
                 refresh_groups=False)

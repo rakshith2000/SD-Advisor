@@ -108,10 +108,10 @@ class TestCovers:
     def test_an_empty_scope_covers_everything_for_an_administrator(self):
         assert Dispatcher._covers(user('root', [], role='ADMIN'), NW)
 
-    def test_an_empty_scope_covers_nothing_for_anyone_else(self):
-        """The disclosure this prevents: a lead whose groups nobody set
-        receiving every other team's incidents by email."""
-        assert not Dispatcher._covers(user('asha', [], role='LEAD'), SD)
+    def test_an_empty_scope_covers_all_groups_for_lead(self):
+        assert Dispatcher._covers(user('asha', [], role='LEAD'), SD)
+
+    def test_an_empty_scope_covers_nothing_for_viewer(self):
         assert not Dispatcher._covers(user('watcher', [], role='VIEWER'), SD)
 
     def test_it_agrees_with_the_board(self):
@@ -380,13 +380,12 @@ class TestNoCrossQueueDisclosure:
         assert [m['body'] for m in d.mailer.messages] == ['INC_SD']
         assert result['sent'] == 1
 
-    def test_a_lead_with_no_scope_receives_nothing(self):
-        """Previously an empty scope meant every queue, so this lead would
-        have been sent the whole estate."""
+    def test_a_lead_with_no_scope_receives_the_whole_estate(self):
+        """A manually created or promoted lead is estate-wide by default."""
         d = wired([user('asha', [], role='LEAD')], ROWS)
         result = d.send_lead_digest(ALL)
-        assert d.mailer.messages == []
-        assert result['sent'] == 0
+        assert len(d.mailer.messages) == 3
+        assert result['sent'] == 3
 
     def test_no_recipients_at_all_is_reported(self):
         d = wired([], ROWS)

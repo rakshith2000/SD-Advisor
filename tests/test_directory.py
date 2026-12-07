@@ -299,7 +299,30 @@ class TestScopeProvenance:
 
         assert db.rows[0]['groups_source'] == 'MANUAL'
         assert db.rows[0]['groups_synced_at'] is None
-        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
+        assert db.rows[0]['assignment_groups'] is None
+
+    def test_manual_lead_promotion_clears_derived_scope(self):
+        db = FakeDb([account(role='VIEWER', groups_source='SERVICENOW',
+                             assignment_groups='Service Desk')])
+        store = UserStore(db)
+
+        store.set_role('jane.doe', 'LEAD', ['Service Desk'], source='MANUAL')
+
+        assert db.rows[0]['role'] == 'LEAD'
+        assert db.rows[0]['assignment_groups'] is None
+        assert db.rows[0]['groups_source'] == 'MANUAL'
+
+    def test_lead_provisioned_by_jit_does_not_store_derived_groups(self):
+        db = FakeDb()
+        store = UserStore(db)
+
+        store.jit_upsert(IDENTITY, default_role='LEAD',
+                         default_groups=['Service Desk'],
+                         groups_source='SERVICENOW')
+
+        assert db.rows[0]['role'] == 'LEAD'
+        assert db.rows[0]['assignment_groups'] is None
+        assert db.rows[0]['groups_source'] == 'MANUAL'
 
     def test_an_administrator_set_scope_survives_a_refresh(self):
         """The reason groups_source exists. Reverting a deliberate grant on
