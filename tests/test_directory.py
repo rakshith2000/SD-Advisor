@@ -294,22 +294,25 @@ class TestScopeProvenance:
                              assignment_groups='Service Desk')])
         store = UserStore(db)
 
+        tracked_groups = ['Service Desk', 'Network Operations', 'Desktop Support']
         store.set_role('jane.doe', 'ADMIN',
-                       ['Service Desk', 'Network Operations'], source='MANUAL')
+                       ['Service Desk'], source='MANUAL',
+                       all_groups=tracked_groups)
 
         assert db.rows[0]['groups_source'] == 'MANUAL'
         assert db.rows[0]['groups_synced_at'] is None
-        assert db.rows[0]['assignment_groups'] is None
+        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations, Desktop Support'
 
     def test_manual_lead_promotion_clears_derived_scope(self):
         db = FakeDb([account(role='VIEWER', groups_source='SERVICENOW',
                              assignment_groups='Service Desk')])
         store = UserStore(db)
 
-        store.set_role('jane.doe', 'LEAD', ['Service Desk'], source='MANUAL')
+        store.set_role('jane.doe', 'LEAD', ['Service Desk'], source='MANUAL',
+                       all_groups=['Service Desk', 'Network Operations'])
 
         assert db.rows[0]['role'] == 'LEAD'
-        assert db.rows[0]['assignment_groups'] is None
+        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
         assert db.rows[0]['groups_source'] == 'MANUAL'
 
     def test_lead_provisioned_by_jit_does_not_store_derived_groups(self):
@@ -318,10 +321,11 @@ class TestScopeProvenance:
 
         store.jit_upsert(IDENTITY, default_role='LEAD',
                          default_groups=['Service Desk'],
-                         groups_source='SERVICENOW')
+                         groups_source='SERVICENOW',
+                         all_groups=['Service Desk', 'Network Operations'])
 
         assert db.rows[0]['role'] == 'LEAD'
-        assert db.rows[0]['assignment_groups'] is None
+        assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations'
         assert db.rows[0]['groups_source'] == 'MANUAL'
 
     def test_an_administrator_set_scope_survives_a_refresh(self):

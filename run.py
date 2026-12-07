@@ -180,7 +180,8 @@ def cmd_adduser(args) -> int:
         username=args.username, password=password,
         full_name=args.full_name or args.username,
         email=args.email or '', role=args.role,
-        assignment_groups=args.groups or '')
+        assignment_groups=args.groups or '',
+        all_groups=ctx.known_assignment_groups())
 
     print(f'Created {args.role} account {args.username!r}')
     return 0
@@ -246,7 +247,8 @@ def cmd_grant(args) -> int:
         groups = [known[g.lower()] for g in groups]
 
     try:
-        store.set_role(args.username, args.role, groups or None, source='MANUAL')
+        store.set_role(args.username, args.role, groups or None, source='MANUAL',
+                       all_groups=ctx.known_assignment_groups())
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1

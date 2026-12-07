@@ -403,7 +403,8 @@ class UserStore:
 
     def set_role(self, username: str, role: str,
                  assignment_groups: Optional[List[str]] = None,
-                 source: str = 'MANUAL') -> None:
+                 source: str = 'MANUAL',
+                 all_groups: Optional[List[str]] = None) -> None:
         """Change an account's role and scope.
 
         Refuses to remove the last administrator. Nothing else in the service
@@ -424,9 +425,10 @@ class UserStore:
                     f'{username} is the only active administrator. Promote another '
                     f'account before changing this one.')
 
-        effective_groups = (assignment_groups
-                            if role not in {'ADMIN', 'LEAD'} or source != 'MANUAL'
-                            else None)
+        if role in {'ADMIN', 'LEAD'} and source == 'MANUAL':
+            effective_groups = all_groups if all_groups is not None else assignment_groups
+        else:
+            effective_groups = assignment_groups
         self.db.update('advisor_user', {
             'role': role,
             'assignment_groups': ', '.join(effective_groups) if effective_groups else None,
@@ -442,7 +444,8 @@ class UserStore:
     def jit_upsert(self, identity: Dict[str, Any], default_role: str = 'VIEWER',
                    default_groups: Optional[List[str]] = None,
                    groups_source: str = 'MANUAL',
-                   refresh_groups: bool = False) -> Dict[str, Any]:
+                   refresh_groups: bool = False,
+                   all_groups: Optional[List[str]] = None) -> Dict[str, Any]:
         """Create or refresh an account from verified token claims.
 
         Keyed on external_id, never on username. A username can change - a name
@@ -504,7 +507,7 @@ class UserStore:
             return self.live(row['username'])
 
         privileged = default_role.upper() in {'ADMIN', 'LEAD'}
-        initial_groups = None if privileged else default_groups
+        initial_groups = (all_groups if all_groups is not None else None) if privileged else default_groups
         initial_source = 'MANUAL' if privileged else (groups_source if default_groups else 'MANUAL')
         self.db.insert('advisor_user', {
             'username': identity['username'],
@@ -531,9 +534,10 @@ class UserStore:
 
     def create(self, username: str, password: str, full_name: str = '',
                email: str = '', role: str = 'LEAD',
-               assignment_groups: str = '') -> int:
+               assignment_groups: str = '',
+               all_groups: Optional[List[str]] = None) -> int:
         role = (role or '').strip().upper()
-        effective_groups = None if role in {'ADMIN', 'LEAD'} else (assignment_groups or None)
+        effective_groups = (all_groups if all_groups is not None else None) if role in {'ADMIN', 'LEAD'} else (assignment_groups or None)
         return self.db.insert('advisor_user', {
             'username': username.strip(),
             'full_name': full_name.strip() or username.strip(),

@@ -499,7 +499,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                 default_role=default_role,
                 default_groups=groups,
                 groups_source=source,
-                refresh_groups=False)
+                refresh_groups=False,
+                all_groups=ctx.known_assignment_groups())
 
         if not account or not account.get('active'):
             log.info('Single sign-on succeeded for a disabled account: %s',
@@ -1559,7 +1560,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             # The state that produces an empty board and no email while
             # everything reports success.
             account['stranded'] = (bool(account.get('active'))
-                                   and account['role'] != 'ADMIN'
+                                   and account['role'] not in {'ADMIN', 'LEAD'}
                                    and not account['group_list'])
 
         return render(request, 'admin_users.html',
@@ -1587,7 +1588,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
 
         try:
             users.set_role(username, role, [known[g.lower()] for g in groups] or None,
-                           source='MANUAL')
+                           source='MANUAL', all_groups=ctx.known_assignment_groups())
         except ValueError as exc:
             return _users_redirect(error=str(exc))
 
@@ -1657,7 +1658,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                      full_name=str(form.get('full_name', '')).strip(),
                      email=str(form.get('email', '')).strip(),
                      role=str(form.get('role', 'VIEWER')).strip().upper(),
-                     assignment_groups=', '.join(groups))
+                     assignment_groups=', '.join(groups),
+                     all_groups=ctx.known_assignment_groups())
 
         log.warning('%s created local account %s', user['username'], username)
         return _users_redirect(saved=f'{username} created')
