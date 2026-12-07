@@ -163,17 +163,28 @@
   // sent to someone else.
   function selectGroup(select) {
     var url = new URL(window.location.href);
-    if (select.value) {
-      url.searchParams.set('group', select.value);
-    } else {
-      url.searchParams.delete('group');
-    }
+    var body = new URLSearchParams();
+    body.append('group', select.value || '');
+    select.disabled = true;
+    fetch('/preferences/groups', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: body.toString(),
+      credentials: 'same-origin'
+    }).then(function (response) {
+      if (!response.ok) throw new Error('Could not save group filter');
+    }).finally(function () {
+      if (select.value) {
+        url.searchParams.set('group', select.value);
+      } else {
+        url.searchParams.delete('group');
+      }
     // The agent filter belongs to the queue it was chosen in. Carrying it
     // across would usually render an empty board, which reads as "this queue
     // is clean" rather than "that person does not work here".
-    url.searchParams.delete('agent');
-    select.disabled = true;
-    window.location.assign(url.toString());
+      url.searchParams.delete('agent');
+      window.location.assign(url.toString());
+    });
   }
 
   function toggleAccountMenu(button) {

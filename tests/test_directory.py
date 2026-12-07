@@ -260,6 +260,25 @@ def account(**over):
     return base
 
 
+class TestGroupFilterPreference:
+    def test_selected_group_is_persisted_canonically(self):
+        db = FakeDb([account(assignment_groups='Service Desk, Desktop Support')])
+        store = UserStore(db)
+
+        assert store.set_group_filter(
+            'jane.doe', '  service desk  ',
+            ['Service Desk', 'Desktop Support'])
+        assert db.rows[0]['group_filter'] == 'Service Desk'
+
+    def test_all_groups_clears_the_persisted_filter(self):
+        db = FakeDb([account(group_filter='Desktop Support')])
+        store = UserStore(db)
+
+        assert store.set_group_filter('jane.doe', '',
+                                      ['Service Desk', 'Desktop Support'])
+        assert db.rows[0]['group_filter'] is None
+
+
 class TestScopeProvenance:
     def test_a_new_account_records_where_its_scope_came_from(self):
         db = FakeDb()

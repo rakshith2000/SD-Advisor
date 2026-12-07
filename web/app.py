@@ -291,6 +291,10 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             visible = scope_of(context['user'])
             context['nav_groups'] = visible
             asked = request.query_params.get('group')
+            if 'group' in request.query_params:
+                users.set_group_filter(context['user']['username'], asked, visible)
+            elif not asked:
+                asked = context['user'].get('group_filter')
             # Validated against the same list that is offered. An
             # out-of-scope value in the URL selects nothing, so it cannot be
             # used to probe which queues exist.
@@ -336,6 +340,9 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         """
         visible = scope_of(user)
         if not group:
+            stored = (user.get('group_filter') or '').strip()
+            if stored:
+                return [stored] if users.can_see_group(user, stored) else []
             return visible
         return [group] if users.can_see_group(user, group) else []
 
@@ -609,6 +616,14 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                           opened.get('id'))
 
         return RedirectResponse('/profile?sent=1', status_code=303)
+
+    @app.post('/preferences/groups')
+    def set_group_filter(group: str = Form(''),
+                         user: Dict[str, Any] = Depends(require_user)):
+        """Persist the navigation assignment-group filter."""
+        valid = ctx.assignment_groups_in_scope()
+        users.set_group_filter(user['username'], group, valid)
+        return JSONResponse({'group': (group or '').strip() or None})
 
     @app.post('/preferences/timezone')
     def set_timezone(timezone: str = Form(''),

@@ -257,6 +257,7 @@ def _reconcile(request: Request, claims: Dict[str, Any]) -> Dict[str, Any]:
         'email': row.get('email'),
         'groups': [g.strip() for g in (row.get('assignment_groups') or '').split(',')
                    if g.strip()],
+        'group_filter': (row.get('group_filter') or '').strip() or None,
         # None means "follow the configured default" - not UTC. Resolved per
         # render rather than baked into the session cookie, so a change in the
         # navigation bar applies to the very next page.
@@ -369,6 +370,23 @@ class UserStore:
             if row and row.get('external_id') is None:
                 return row
         return None
+
+    def set_group_filter(self, username: str, group: Optional[str],
+                         valid_groups: Optional[List[str]] = None) -> bool:
+        """Persist the single assignment-group filter used by the nav bar."""
+        selected = (group or '').strip()
+        valid = {str(g).strip().lower(): str(g).strip()
+                 for g in (valid_groups or []) if str(g).strip()}
+        canonical = valid.get(selected.lower()) if selected else None
+
+        current = self.live(username)
+        if not current:
+            return False
+        self.db.update('advisor_user', {'group_filter': canonical},
+                       conditions=[{'col': 'id', 'op': 'eq', 'val': current['id']}])
+        log.info('Assignment-group filter for %s set to %s',
+                 username, canonical or 'all groups')
+        return True
 
     def set_timezone(self, username: str, zone: Optional[str]) -> bool:
         """Record someone's display timezone. Returns False if it was refused.
