@@ -325,7 +325,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
     # -----------------------------------------------------------------
 
     def scope_of(user: Dict[str, Any]) -> List[str]:
-        return users.visible_groups(user, ctx.known_assignment_groups())
+        return users.visible_groups(user, ctx.assignment_groups_in_scope())
 
     def narrow_scope(user: Dict[str, Any], group: Optional[str]) -> List[str]:
         """The groups to query, optionally narrowed to one the caller asked for.
@@ -348,7 +348,11 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         """
         row = ctx.db.query_one(
             'SELECT * FROM v_current_board WHERE incident_number = %s', (number,))
-        if not row or not users.can_see_group(user, row.get('assignment_group')):
+        in_scope = {g.strip().lower() for g in ctx.assignment_groups_in_scope()}
+        row_group = (row or {}).get('assignment_group')
+        if (not row
+                or (row_group or '').strip().lower() not in in_scope
+                or not users.can_see_group(user, row_group)):
             raise HTTPException(status_code=404,
                                 detail=f'{number} is not on the board')
         return row
@@ -441,7 +445,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             derived = ctx.directory.assignment_groups_for(
                 email=identity.get('email'),
                 username=identity.get('username'),
-                known_groups=ctx.known_assignment_groups())
+                known_groups=ctx.assignment_groups_in_scope())
         except Exception:
             log.exception('Could not derive a scope from ServiceNow for %s - '
                           'falling back to the configured default',
@@ -500,7 +504,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                 default_groups=groups,
                 groups_source=source,
                 refresh_groups=False,
-                all_groups=ctx.known_assignment_groups())
+                all_groups=ctx.assignment_groups_in_scope())
 
         if not account or not account.get('active'):
             log.info('Single sign-on succeeded for a disabled account: %s',
@@ -564,13 +568,13 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                        if order.get(r.upper(), 0) > order.get(role, 0)
                        ] if access.enabled else []
         missing = (access.missing_groups(user['username'],
-                                         ctx.known_assignment_groups())
+                                         ctx.assignment_groups_in_scope())
                    if access.enabled and role != 'ADMIN' else [])
 
         return render(request, 'profile.html',
                       account=account,
                       scope=scope_of(user),
-                      all_groups=ctx.known_assignment_groups(),
+                      all_groups=ctx.assignment_groups_in_scope(),
                       missing_groups=missing,
                       can_request_groups=bool(missing) and role != 'ADMIN',
                       current_role=role,
@@ -590,7 +594,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                 to_role=form.get('to_role', 'LEAD'),
                 justification=form.get('justification', ''),
                 requested_groups=form.getlist('groups'),
-                valid_groups=ctx.known_assignment_groups())
+                valid_groups=ctx.assignment_groups_in_scope())
         except AccessRequestError as exc:
             return RedirectResponse(f'/profile?error={quote(str(exc))}', status_code=303)
 
@@ -673,7 +677,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
 
         return render(request, 'access_request_detail.html',
                       req=record,
-                      all_groups=ctx.known_assignment_groups(),
+                      all_groups=ctx.assignment_groups_in_scope(),
                       held_groups=held,
                       additive=additive,
                       prior=[r for r in access.history_for(record['username'], limit=20)
@@ -689,7 +693,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             request_id, user,
             granted_groups=form.getlist('groups'),
             note=form.get('note', ''),
-            valid_groups=ctx.known_assignment_groups())
+            valid_groups=ctx.assignment_groups_in_scope())
         return _after_decision(result, request_id)
 
     @app.post('/admin/role-requests/{request_id}/reject')
@@ -756,7 +760,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
               show_snoozed: bool = False,
               needs_review: bool = False):
 
-        all_groups = ctx.known_assignment_groups()
+        all_groups = ctx.assignment_groups_in_scope()
         visible = users.visible_groups(user, all_groups)
 
         # One implementation, shared with the export routes. Two copies of
@@ -1552,7 +1556,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         if not show_inactive:
             accounts = [a for a in accounts if a.get('active')]
 
-        known = ctx.known_assignment_groups()
+        known = ctx.assignment_groups_in_scope()
         for account in accounts:
             account['group_list'] = [
                 g.strip() for g in (account.get('assignment_groups') or '').split(',')
@@ -1578,7 +1582,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         role = str(form.get('role', '')).strip().upper()
         groups = [g for g in form.getlist('groups') if g.strip()]
 
-        known = {g.lower(): g for g in ctx.known_assignment_groups()}
+        known = {g.lower(): g for g in ctx.assignment_groups_in_scope()}
         unknown = [g for g in groups if g.lower() not in known]
         if unknown:
             # A near-miss matches no tickets and shows as an empty board
@@ -1588,7 +1592,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
 
         try:
             users.set_role(username, role, [known[g.lower()] for g in groups] or None,
-                           source='MANUAL', all_groups=ctx.known_assignment_groups())
+                           source='MANUAL', all_groups=ctx.assignment_groups_in_scope())
         except ValueError as exc:
             return _users_redirect(error=str(exc))
 
@@ -1659,7 +1663,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                      email=str(form.get('email', '')).strip(),
                      role=str(form.get('role', 'VIEWER')).strip().upper(),
                      assignment_groups=', '.join(groups),
-                     all_groups=ctx.known_assignment_groups())
+                     all_groups=ctx.assignment_groups_in_scope())
 
         log.warning('%s created local account %s', user['username'], username)
         return _users_redirect(saved=f'{username} created')

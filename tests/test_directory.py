@@ -303,6 +303,20 @@ class TestScopeProvenance:
         assert db.rows[0]['groups_synced_at'] is None
         assert db.rows[0]['assignment_groups'] == 'Service Desk, Network Operations, Desktop Support'
 
+    def test_manual_admin_role_change_never_uses_discovered_groups(self):
+        db = FakeDb([account(role='VIEWER', groups_source='SERVICENOW',
+                             assignment_groups='Service Desk')])
+        store = UserStore(db)
+        in_scope = ['Queue A', 'Queue B', 'Queue C']
+        discovered_but_out_of_scope = in_scope + [f'Untracked {n}' for n in range(78)]
+
+        store.set_role('jane.doe', 'ADMIN', ['Service Desk'], source='MANUAL',
+                       all_groups=in_scope)
+
+        assert db.rows[0]['assignment_groups'] == 'Queue A, Queue B, Queue C'
+        assert all(group not in db.rows[0]['assignment_groups']
+                   for group in discovered_but_out_of_scope if group not in in_scope)
+
     def test_manual_lead_promotion_clears_derived_scope(self):
         db = FakeDb([account(role='VIEWER', groups_source='SERVICENOW',
                              assignment_groups='Service Desk')])

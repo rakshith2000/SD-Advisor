@@ -126,6 +126,14 @@ class AppContext:
 
     # -- helpers -----------------------------------------------------------
 
+    def assignment_groups_in_scope(self) -> List[str]:
+        """Configured assignment groups explicitly tracked by this application."""
+        merged: Dict[str, str] = {}
+        for group in self.settings.assignment_groups:
+            if group and group.strip():
+                merged.setdefault(group.strip().lower(), group.strip())
+        return sorted(merged.values(), key=str.lower)
+
     def known_assignment_groups(self) -> List[str]:
         """Real groups the advisor is allowed to suggest.
 

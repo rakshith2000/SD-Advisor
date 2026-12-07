@@ -181,7 +181,7 @@ def cmd_adduser(args) -> int:
         full_name=args.full_name or args.username,
         email=args.email or '', role=args.role,
         assignment_groups=args.groups or '',
-        all_groups=ctx.known_assignment_groups())
+        all_groups=ctx.assignment_groups_in_scope())
 
     print(f'Created {args.role} account {args.username!r}')
     return 0
@@ -236,19 +236,19 @@ def cmd_grant(args) -> int:
 
     groups = [g.strip() for g in (args.groups or '').split(',') if g.strip()]
     if groups:
-        known = {g.lower(): g for g in ctx.known_assignment_groups()}
+        known = {g.lower(): g for g in ctx.assignment_groups_in_scope()}
         unknown = [g for g in groups if g.lower() not in known]
         if unknown:
             # A near-miss on a group name errors nowhere downstream; it simply
             # matches no tickets, and the board silently shows an empty board.
             print(f'Not a known assignment group: {", ".join(unknown)}', file=sys.stderr)
-            print(f'Known: {", ".join(ctx.known_assignment_groups())}', file=sys.stderr)
+            print(f'Known: {", ".join(ctx.assignment_groups_in_scope())}', file=sys.stderr)
             return 1
         groups = [known[g.lower()] for g in groups]
 
     try:
         store.set_role(args.username, args.role, groups or None, source='MANUAL',
-                       all_groups=ctx.known_assignment_groups())
+                       all_groups=ctx.assignment_groups_in_scope())
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -641,7 +641,7 @@ def cmd_doctor(args) -> int:
                     f"auth.oidc.default_viewer_groups. Either grant read access or "
                     f"set auth.oidc.scope_from_servicenow false to make that "
                     f"deliberate.")
-            tracked = ctx.known_assignment_groups()
+            tracked = ctx.assignment_groups_in_scope()
             return (f'sys_user_grmember readable; '
                     f'{len(tracked)} tracked group(s) to match against')
 
