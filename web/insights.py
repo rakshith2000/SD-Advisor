@@ -183,6 +183,10 @@ def parse_range(key: Optional[str], start: Optional[str], end: Optional[str],
     """
     today = today or utc_now().date()
 
+    if key in _PRESET_DAYS:
+        days = _PRESET_DAYS[key]
+        return TimeRange(key, today - datetime.timedelta(days=days - 1), today)
+
     if key == 'custom' or (start and end):
         parsed_start, parsed_end = _date(start), _date(end)
         if parsed_start and parsed_end:

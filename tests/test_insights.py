@@ -61,6 +61,12 @@ class TestTimeRange:
         assert parse_range(rubbish, None, None,
                            TODAY).key == insights.DEFAULT_RANGE
 
+    def test_a_preset_wins_over_stale_custom_dates(self):
+        window = parse_range('7d', '2026-10-01', '2026-10-15', TODAY)
+        assert window.key == '7d'
+        assert window.days == 7
+        assert not window.is_custom
+
     def test_a_custom_range_is_honoured(self):
         window = parse_range('custom', '2026-10-01', '2026-10-15', TODAY)
         assert window.is_custom
@@ -786,6 +792,8 @@ class TestTheRoute:
                     ).read_text(encoding='utf-8')
         assert '<!--<div class="range-presets"' not in template
         assert 'name="range" value="custom"' in template
+        assert 'data-range-days="{{ _days }}"' in template
+        assert 'function prepareRangeSubmit(event)' in template
         assert '{{ range_note }}' in template
 
     def test_it_is_scoped_from_the_account(self, route_body):

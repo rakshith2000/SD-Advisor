@@ -20,7 +20,8 @@
     a page someone sends a colleague is the page they were looking at, and
     the Back button does what it appears to do.
   #}
-  <form class="range-picker" method="get" action="/insights/{{ section }}">
+  <form class="range-picker" method="get" action="/insights/{{ section }}"
+        onsubmit="prepareRangeSubmit(event)">
     {# Preserve the queue filter when the range changes so the view stays on
        the same assignment group rather than silently widening back to all. #}
     {% if request.query_params.get('group') %}
@@ -28,7 +29,7 @@
     {% endif %}
     <div class="range-presets" role="group" aria-label="Time range">
       {% for key, label, _days in ranges %}
-      <button type="submit" name="range" value="{{ key }}"
+      <button type="submit" name="range" value="{{ key }}" data-range-days="{{ _days }}"
               class="range-chip {{ 'is-active' if window.key == key }}"
               {% if window.key == key %}aria-current="true"{% endif %}>{{ label }}</button>
       {% endfor %}
@@ -233,6 +234,33 @@
 <script>
   // The only script on the page. Everything else is server-rendered, so the
   // charts are there with scripting off and in a printed copy.
+  function prepareRangeSubmit(event) {
+    var submitter = event.submitter;
+    if (!submitter || submitter.value === 'custom') return;
+    var days = parseInt(submitter.dataset.rangeDays || '0', 10);
+    if (!days) return;
+
+    var toInput = document.getElementById('range-to');
+    var fromInput = document.getElementById('range-from');
+    if (!toInput || !fromInput) return;
+
+    var today = toInput.max || '';
+    if (!today) return;
+    var end = new Date(today + 'T00:00:00');
+    var start = new Date(end);
+    start.setDate(start.getDate() - days + 1);
+
+    function iso(value) {
+      var year = value.getFullYear();
+      var month = String(value.getMonth() + 1).padStart(2, '0');
+      var day = String(value.getDate()).padStart(2, '0');
+      return year + '-' + month + '-' + day;
+    }
+
+    fromInput.value = iso(start);
+    toInput.value = iso(end);
+  }
+
   function toggleCustomRange(button) {
     var box = document.getElementById('range-custom');
     if (!box) { return; }
