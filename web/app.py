@@ -290,22 +290,13 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         if context.get('user') and 'nav_groups' not in context:
             visible = scope_of(context['user'])
             context['nav_groups'] = visible
-            asked_values = request.query_params.getlist('group')
-            asked = []
-            for value in asked_values:
-                asked.extend([g.strip() for g in value.split(',') if g.strip()])
+            asked = request.query_params.get('group')
             # Validated against the same list that is offered. An
             # out-of-scope value in the URL selects nothing, so it cannot be
             # used to probe which queues exist.
-            if asked:
-                selected = [g for g in visible
-                            if g.lower() in {a.lower() for a in asked}]
-            else:
-                stored = context['user'].get('group_filter') or []
-                selected = [g for g in visible
-                            if g.lower() in {a.lower() for a in stored}]
-            context.setdefault('nav_group', ', '.join(selected) if selected else None)
-            context.setdefault('nav_groups_selected', selected)
+            context.setdefault(
+                'nav_group',
+                asked if asked and asked in visible else None)
 
         zone = tz_for(context.get('user'))
         context.setdefault('display_tz', zone)
@@ -345,16 +336,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         """
         visible = scope_of(user)
         if not group:
-            stored = user.get('group_filter') or []
-            if stored:
-                stored_lower = {g.lower() for g in stored}
-                return [g for g in visible if g.lower() in stored_lower]
             return visible
-        requested = [g.strip() for g in str(group).split(',') if g.strip()]
-        if not requested:
-            return visible
-        return [g for g in visible
-                if g.lower() in {r.lower() for r in requested}]
+        return [group] if users.can_see_group(user, group) else []
 
     def fetch_in_scope(user: Dict[str, Any], number: str) -> Dict[str, Any]:
         """A board row the caller is entitled to, or 404.
@@ -367,10 +350,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             'SELECT * FROM v_current_board WHERE incident_number = %s', (number,))
         in_scope = {g.strip().lower() for g in ctx.assignment_groups_in_scope()}
         row_group = (row or {}).get('assignment_group')
-        stored = {g.lower() for g in (user.get('group_filter') or [])}
         if (not row
                 or (row_group or '').strip().lower() not in in_scope
-                or (stored and (row_group or '').strip().lower() not in stored)
                 or not users.can_see_group(user, row_group)):
             raise HTTPException(status_code=404,
                                 detail=f'{number} is not on the board')
@@ -628,15 +609,6 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                           opened.get('id'))
 
         return RedirectResponse('/profile?sent=1', status_code=303)
-
-    @app.post('/preferences/groups')
-    def set_group_filter(groups: str = Form(''),
-                         user: Dict[str, Any] = Depends(require_user)):
-        """Save the assignment-group filter shown in the navigation bar."""
-        selected = [g.strip() for g in groups.split(',') if g.strip()] if groups else []
-        users.set_group_filter(user['username'], selected,
-                               ctx.assignment_groups_in_scope())
-        return JSONResponse({'groups': selected})
 
     @app.post('/preferences/timezone')
     def set_timezone(timezone: str = Form(''),

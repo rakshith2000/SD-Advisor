@@ -305,7 +305,6 @@ CREATE TABLE IF NOT EXISTS advisor_user (
     -- today's default would silently stop following it. IANA names only -
     -- a fixed offset would be an hour out for eight months of the year.
     timezone          VARCHAR(64)  NULL,
-    group_filter      TEXT          NULL,
     active            TINYINT(1)   NOT NULL DEFAULT 1,
     role_changed_at   DATETIME     NULL,
     groups_synced_at  DATETIME     NULL,

@@ -61,37 +61,16 @@
         something else behind it.
       #}
       {% if nav_groups|length > 1 %}
-      <div class="group-picker" title="Assignment groups">
-        <button id="group-picker-button" class="group-picker-button" type="button"
-                aria-haspopup="dialog" aria-expanded="false"
-                onclick="toggleGroupPicker(this)">
-          <span id="group-picker-label">
-            {% if nav_groups_selected %}{{ nav_groups_selected|join(', ') }}{% else %}All my groups ({{ nav_groups|length }}){% endif %}
-          </span>
-        </button>
-        <div id="group-picker-popover" class="group-picker-popover" role="dialog"
-             aria-label="Assignment groups">
-          <input id="group-search" class="group-search" type="search"
-                 placeholder="Search groups" aria-label="Search assignment groups"
-                 oninput="filterGroups(this.value)">
-          <label class="group-option group-option-all">
-            <input type="checkbox" value="" id="group-all"
-                   onchange="toggleAllGroups(this)">
-            <span>All my groups ({{ nav_groups|length }})</span>
-          </label>
-          <div class="group-options">
-            {% for g in nav_groups %}
-            <label class="group-option" data-group-label="{{ g|lower }}">
-              <input type="checkbox" value="{{ g }}" class="group-checkbox"
-                     onchange="updateGroupSelection()"
-                     {{ 'checked' if g in nav_groups_selected }}>
-              <span>{{ g }}</span>
-            </label>
-            {% endfor %}
-          </div>
-          <button type="button" class="group-picker-apply" onclick="applyGroupSelection()">Apply</button>
-        </div>
-      </div>
+      <label class="group-picker" title="Assignment group">
+        <span class="visually-hidden">Assignment group</span>
+        <select id="group-select" aria-label="Assignment group"
+                onchange="selectGroup(this)">
+          <option value="">All my groups ({{ nav_groups|length }})</option>
+          {% for g in nav_groups %}
+          <option value="{{ g }}" {{ 'selected' if nav_group == g }}>{{ g }}</option>
+          {% endfor %}
+        </select>
+      </label>
       {% elif nav_groups %}
       <span class="group-single" title="The only assignment group in your scope">
         {{ nav_groups[0] }}
@@ -179,69 +158,22 @@
     localStorage.setItem('ata-theme', next);
   }
 
-  function toggleGroupPicker(button) {
-    var popover = document.getElementById('group-picker-popover');
-    if (!popover) return;
-    var open = popover.classList.toggle('is-open');
-    button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) {
-      var search = document.getElementById('group-search');
-      if (search) search.focus();
-      syncAllGroupsCheckbox();
+  // Rewrites the current URL rather than posting a preference, so the
+  // selection is in the address bar where it can be seen, bookmarked and
+  // sent to someone else.
+  function selectGroup(select) {
+    var url = new URL(window.location.href);
+    if (select.value) {
+      url.searchParams.set('group', select.value);
+    } else {
+      url.searchParams.delete('group');
     }
-  }
-
-  function filterGroups(query) {
-    var needle = (query || '').trim().toLowerCase();
-    document.querySelectorAll('.group-option[data-group-label]').forEach(function (label) {
-      label.hidden = !!needle && label.dataset.groupLabel.indexOf(needle) === -1;
-    });
-  }
-
-  function syncAllGroupsCheckbox() {
-    var all = document.getElementById('group-all');
-    var selected = document.querySelectorAll('.group-checkbox:checked').length;
-    if (all) all.checked = selected === 0;
-  }
-
-  function toggleAllGroups(all) {
-    if (all.checked) {
-      document.querySelectorAll('.group-checkbox').forEach(function (checkbox) {
-        checkbox.checked = false;
-      });
-    }
-  }
-
-  function updateGroupSelection() {
-    syncAllGroupsCheckbox();
-  }
-
-  function applyGroupSelection() {
-    var selected = [];
-    document.querySelectorAll('.group-checkbox:checked').forEach(function (checkbox) {
-      selected.push(checkbox.value);
-    });
-
-    var body = new URLSearchParams();
-    body.append('groups', selected.join(','));
-    var apply = document.querySelector('.group-picker-apply');
-    if (apply) apply.disabled = true;
-
-    fetch('/preferences/groups', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: body.toString(),
-      credentials: 'same-origin'
-    }).then(function (response) {
-      if (!response.ok) throw new Error('Could not save assignment-group filter');
-      var url = new URL(window.location.href);
-      if (selected.length) url.searchParams.set('group', selected.join(','));
-      else url.searchParams.delete('group');
-      url.searchParams.delete('agent');
-      window.location.assign(url.toString());
-    }).catch(function () {
-      if (apply) apply.disabled = false;
-    });
+    // The agent filter belongs to the queue it was chosen in. Carrying it
+    // across would usually render an empty board, which reads as "this queue
+    // is clean" rather than "that person does not work here".
+    url.searchParams.delete('agent');
+    select.disabled = true;
+    window.location.assign(url.toString());
   }
 
   function toggleAccountMenu(button) {

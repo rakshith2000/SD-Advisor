@@ -859,38 +859,17 @@ input.narrow { min-width: 96px; }
    changes which tickets are on the page, and a reader who has forgotten a
    queue is selected would misread an empty board as a clean one. */
 
-.group-picker { display: inline-flex; align-items: center; position: relative; }
-.group-picker-button {
-  max-width: 220px; border: 1px solid var(--grid); border-radius: var(--radius-pill);
-  padding: 6px 12px; background: var(--surface-2); color: var(--text-primary);
-  font: 550 12.5px/1.4 var(--font); cursor: pointer;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.group-picker { display: inline-flex; align-items: center; cursor: pointer; }
+.group-picker select {
+  font: 550 12.5px/1.4 var(--font);
+  color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--grid);
+  border-radius: var(--radius-pill);
+  padding: 6px 12px; min-width: 0; max-width: 220px; cursor: pointer;
 }
-.group-picker-button:hover { border-color: var(--axis); background: var(--surface-1); }
-.group-picker-popover {
-  display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 40;
-  width: min(280px, calc(100vw - 24px)); padding: 10px;
-  border: 1px solid var(--grid); border-radius: 8px;
-  background: var(--surface-1); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
-}
-.group-picker-popover.is-open { display: block; }
-.group-search {
-  width: 100%; margin-bottom: 8px; padding: 7px 9px;
-  border: 1px solid var(--grid); border-radius: 6px;
-  background: var(--surface-2); color: var(--text-primary);
-}
-.group-options { max-height: 220px; overflow-y: auto; }
-.group-option {
-  display:flex; align-items:center; gap:8px; min-height:32px; padding:4px 6px;
-  border-radius:6px; color:var(--text-primary); cursor:pointer;
-}
-.group-option:hover { background: var(--surface-2); }
-.group-option-all { border-bottom: 1px solid var(--grid); margin-bottom:4px; }
-.group-option input { accent-color: var(--accent); }
-.group-picker-apply {
-  width:100%; margin-top:8px; padding:7px 10px; border:0; border-radius:6px;
-  background:var(--accent); color:white; font:650 12px/1.4 var(--font); cursor:pointer;
-}
+.group-picker select:hover { border-color: var(--axis); background: var(--surface-1); }
+.group-picker select:disabled { opacity: 0.55; cursor: progress; }
 
 /* One queue in scope: text, not a dropdown. A select with a single option
    looks like a choice and is not one. */
