@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the Aged Ticket Advisor deployment guide as a Word document.
+"""Generates BacklogLens AI deployment guide as a Word document.
 
 Kept in the repo so the guide can be regenerated whenever configuration keys
 or steps change, rather than drifting away from the code as a hand-edited
@@ -30,14 +30,14 @@ OUT = Path(__file__).resolve().parent / 'Aged_Ticket_Advisor_Deployment_Guide.do
 # ===========================================================================
 
 TODAY = datetime.date.today().strftime('%d %B %Y')
-g = Guide(footer_label='Aged Ticket Advisor - Deployment Guide',
+g = Guide(footer_label='BacklogLens AI - Deployment Guide',
           header_label='Internal - IT Service Management Engineering')
 d = g.doc
 
 # ---------------------------------------------------------------- cover ----
 title = d.add_paragraph()
 title.alignment = WD_ALIGN_PARAGRAPH.LEFT
-run = title.add_run('Aged Ticket Advisor')
+run = title.add_run('BacklogLens AI')
 run.font.size = Pt(32)
 run.font.bold = True
 run.font.color.rgb = INK
@@ -58,7 +58,7 @@ d.add_paragraph()
 g.table(
     ['Field', 'Value'],
     [
-        ['Document', 'Aged Ticket Advisor — Deployment & Configuration Guide'],
+        ['Document', 'BacklogLens AI — Deployment & Configuration Guide'],
         ['Version', '1.0'],
         ['Date', TODAY],
         ['Applies to', 'aged_ticket_advisor (new deployment)'],
@@ -136,7 +136,7 @@ g.table(['Section', 'Title', 'Typical duration'], [
 g.h1('1. Overview and isolation guarantee')
 
 g.h2('1.1 What this deploys')
-g.p('The Aged Ticket Advisor replaces the manual daily review in which leads read through '
+g.p('BacklogLens AI replaces the manual daily review in which leads read through '
     'every aged pending ticket for each agent. It runs continuously, and produces:')
 g.bullet('a ranked review board of open tickets older than a configurable threshold '
          '(5 days by default), scored 0–100 by an explainable "attention score";')
@@ -155,7 +155,7 @@ g.bullet('an accuracy dashboard driven by the verdicts leads record, so "is this
 g.h2('1.2 What it does NOT touch')
 g.p('This is a parallel deployment. Every resource it uses is new and separately named:')
 
-g.table(['Resource', 'Existing Ticket Audit tool', 'Aged Ticket Advisor (new)'], [
+g.table(['Resource', 'Existing Ticket Audit tool', 'BacklogLens AI (new)'], [
     ['Install directory', '/genai/etc/scripts/itsm_analytics', '/genai/etc/scripts/aged_ticket_advisor'],
     ['MySQL database', 'itsm_analytics_db', 'sd_advisor_db'],
     ['MySQL user', '(existing)', 'sd_advisor (new)'],
@@ -757,7 +757,7 @@ g.h2('7.2 Create a dedicated policy')
 g.p('The advisor must not be able to read the audit tool\'s secrets, and vice versa. Create '
     'a policy scoped to its own paths only:')
 g.code("""cat > /tmp/sd_advisor_policy.hcl <<'EOF'
-# Aged Ticket Advisor - read-only access to its own secrets
+# BacklogLens AI - read-only access to its own secrets
 
 path "secret/data/sd_advisor_db"   { capabilities = ["read"] }
 path "secret/data/sd_advisor_llm"  { capabilities = ["read"] }
@@ -1057,7 +1057,7 @@ g.p('You could reuse the existing integration account, but a dedicated one is st
     'and it lets you revoke access without affecting the audit tool.')
 g.table(['Field', 'Value'], [
     ['User ID', 'ata.integration'],
-    ['First / Last name', 'Aged Ticket / Advisor'],
+    ['First / Last name', 'BacklogLens / AI'],
     ['Email', 'A monitored mailbox, or none'],
     ['Web service access only', 'TRUE — blocks interactive login'],
     ['Internal Integration User', 'TRUE (if your instance version offers it)'],
@@ -1271,7 +1271,7 @@ g.table(['Setting', 'conf.json key', 'Value'], [
     ['Authentication', '(none)', 'Anonymous relay. No Vault secret is created'],
     ['From address', 'mail.from_address', 'sd-advisor@kohlerco.com — CONFIRM, see below'],
     ['Reply-To', 'mail.reply_to', 'A monitored lead mailbox'],
-    ['Subject prefix', 'mail.subject_prefix', '[SD Advisor]'],
+    ['Subject prefix', 'mail.subject_prefix', '[BacklogLens AI]'],
 ], widths=[3.4, 5.2, 7.8], code_cols=(1,))
 
 g.callout('crit', 'Confirm the sending domain before go-live.',
@@ -1316,7 +1316,7 @@ HOST, PORT = 'mailhost.kohler.com', 25
 FROM, TO = 'sd-advisor@kohlerco.com', '<your.name>@kohlerco.com'
 
 msg = EmailMessage()
-msg['Subject'] = '[SD Advisor] relay test'
+msg['Subject'] = '[BacklogLens AI] relay test'
 msg['From'], msg['To'] = FROM, TO
 msg.set_content('If you are reading this, the relay works.')
 
@@ -1486,7 +1486,7 @@ g.code("""{
         "from_address": "sd-advisor@kohlerco.com",
         "reply_to": "servicedesk-leads@kohlerco.com",
         "always_bcc": [],
-        "subject_prefix": "[SD Advisor]"
+        "subject_prefix": "[BacklogLens AI]"
     },
 
     "web": {
@@ -1888,7 +1888,7 @@ g.rich([('The unit is at ', {}), ('ops/aged-ticket-advisor.service', {'code': Tr
         ('. Confirm the paths and the user account match your environment before installing '
          'it — particularly if you chose the dedicated virtual environment in Section 5.2.', {})])
 g.code("""[Unit]
-Description=Aged Ticket Advisor (aged pending ticket review)
+Description=BacklogLens AI (aged pending ticket review)
 After=network-online.target vault.service mysqld.service
 Wants=network-online.target
 
@@ -2083,8 +2083,8 @@ g.code(""""web": {
 g.h2('17.4 Port allocation on this host')
 g.table(['Port', 'Service', 'Status'], [
     ['8443', 'Existing itsm_analytics Flask front end', 'Unchanged — do not disturb'],
-    ['8444', 'Aged Ticket Advisor (public, TLS)', 'New'],
-    ['8445', 'Aged Ticket Advisor (loopback, behind nginx)', 'New, only if using a proxy'],
+    ['8444', 'BacklogLens AI (public, TLS)', 'New'],
+    ['8445', 'BacklogLens AI (loopback, behind nginx)', 'New, only if using a proxy'],
     ['8200', 'Vault', 'Existing'],
     ['3000', 'Grafana', 'Existing'],
 ], widths=[2.2, 8.0, 6.2], code_cols=(0,))
@@ -2876,7 +2876,7 @@ g.table(['Key', 'Type', 'Default', 'Required'], [
     ['mail.from_address', 'string', '—', 'If mail is enabled'],
     ['mail.reply_to', 'string', '—', 'No'],
     ['mail.always_bcc', 'list', '[]', 'No'],
-    ['mail.subject_prefix', 'string', '[SD Advisor]', 'No'],
+    ['mail.subject_prefix', 'string', '[BacklogLens AI]', 'No'],
     ['web.base_url', 'string', '—', 'Yes — used in email links'],
     ['web.host / .port', 'string / int', '0.0.0.0 / 8444', 'No'],
     ['web.session_cookie', 'string', 'ata_session', 'No'],

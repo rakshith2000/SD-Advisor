@@ -203,10 +203,10 @@ SPECS: List[Spec] = [
          'escaped by the shadow-mode exemptions.'),
     Spec('mail.from_name', 'From name', TEXT, 'mail',
          'The display name on every outbound message. Keep it queue-neutral.',
-         placeholder='Aged Ticket Advisor'),
+         placeholder='BacklogLens AI'),
     Spec('mail.subject_prefix', 'Subject prefix', TEXT, 'mail',
          'Prepended to every subject, so a mailbox rule can find them.',
-         placeholder='[SD Advisor]'),
+         placeholder='[BacklogLens AI]'),
     Spec('mail.reply_to', 'Reply-to address', TEXT, 'mail',
          'Where a reply goes. Blank means replies come back to the From '
          'address, which is usually unmonitored.'),

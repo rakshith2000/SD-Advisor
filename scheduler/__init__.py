@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - scheduler package."""
+"""BacklogLens AI - scheduler package."""

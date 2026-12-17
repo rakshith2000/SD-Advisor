@@ -78,7 +78,7 @@ def _session_secret(ctx) -> str:
 def create_app(config_path: Optional[str] = None) -> FastAPI:
     ctx = get_context(config_path)
 
-    app = FastAPI(title='Aged Ticket Advisor', docs_url='/api/docs',
+    app = FastAPI(title='BacklogLens AI', docs_url='/api/docs',
                   openapi_url='/api/openapi.json')
 
     secret = _session_secret(ctx)

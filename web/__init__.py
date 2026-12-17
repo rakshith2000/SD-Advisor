@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - web package."""
+"""BacklogLens AI - web package."""

@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - pipeline package."""
+"""BacklogLens AI - pipeline package."""

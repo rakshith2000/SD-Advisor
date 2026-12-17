@@ -1,4 +1,4 @@
-# Aged Ticket Advisor
+# BacklogLens AI
 
 Automates the daily aged pending ticket review that support team leads currently
 do by hand. It pulls open incidents older than N days, works out **who is
@@ -20,7 +20,7 @@ comments on a ticket.
 
 ## Why this is not just "the audit tool again"
 
-| | Ticket Audit (existing) | Aged Ticket Advisor (this) |
+| | Ticket Audit (existing) | BacklogLens AI (this) |
 |---|---|---|
 | Looks at | Closed tickets | Open tickets |
 | Direction | Retrospective — what happened | Prospective — what next |

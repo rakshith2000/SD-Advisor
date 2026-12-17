@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# First-time install for the Aged Ticket Advisor.
+# First-time install for BacklogLens AI.
 # Idempotent - safe to re-run after a config change.
 #
 #   ./ops/install.sh

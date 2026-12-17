@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the Aged Ticket Advisor user manual as a Word document.
+"""Generates BacklogLens AI user manual as a Word document.
 
 Audience is support agents and team leads, not engineers. Kept in the
 repo alongside the deployment guide so both regenerate from the same builder
@@ -24,14 +24,14 @@ from _docx_builder import (ACCENT, CRITICAL, GOOD, INK, INK2, MUTED, Guide)
 OUT = Path(__file__).resolve().parent / 'Aged_Ticket_Advisor_User_Manual.docx'
 TODAY = datetime.date.today().strftime('%d %B %Y')
 
-g = Guide(footer_label='Aged Ticket Advisor - User Manual',
+g = Guide(footer_label='BacklogLens AI - User Manual',
           header_label='IT Support - Agents and Team Leads')
 d = g.doc
 
 
 # ---------------------------------------------------------------- cover ----
 title = d.add_paragraph()
-run = title.add_run('Aged Ticket Advisor')
+run = title.add_run('BacklogLens AI')
 run.font.size = Pt(32)
 run.font.bold = True
 run.font.color.rgb = INK
@@ -110,7 +110,7 @@ g.p('Every day, leads work through the aged pending list ticket by ticket: openi
     'reading the history, working out whether anything has actually happened, and deciding '
     'whether to nudge the agent. It is important work and it takes a long time, and most of '
     'that time is spent on tickets that turn out to be fine.')
-g.p('The Aged Ticket Advisor does the reading first. By the time you open the list, every '
+g.p('BacklogLens AI does the reading first. By the time you open the list, every '
     'ticket already has:')
 g.bullet('a plain answer to "is anyone actually blocked on us, or are we waiting on someone '
          'else?"')
@@ -165,7 +165,7 @@ g.h2('1.4 Where to find it')
 g.table(['Thing', 'Where'], [
     ['The board (all of it)', 'https://<your-server>:8444 — sign in with the account your '
                               'administrator created'],
-    ['Your daily email', 'Arrives on weekday mornings from the Aged Ticket Advisor address'],
+    ['Your daily email', 'Arrives on weekday mornings from BacklogLens AI address'],
     ['A specific ticket', 'Click the ticket number in any email, or go to /board and find it'],
     ['Your own queue', 'On the board, choose your name in the Agent filter'],
 ], widths=[4.0, 12.4])

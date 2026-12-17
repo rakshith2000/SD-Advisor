@@ -1,4 +1,4 @@
--- Aged Ticket Advisor - schema
+-- BacklogLens AI - schema
 -- Completely separate from itsm_analytics_db. No shared tables, no shared writes.
 --   mysql -u root -p < db/schema.sql
 

@@ -1,6 +1,6 @@
 # `ata-login` — Keycloak login theme
 
-Skins the Keycloak sign-in page to match the Aged Ticket Advisor board, so
+Skins the Keycloak sign-in page to match BacklogLens AI board, so
 someone arriving from a digest link does not feel handed off to a different
 system mid-flow.
 

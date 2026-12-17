@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - core.llm package."""
+"""BacklogLens AI - core.llm package."""

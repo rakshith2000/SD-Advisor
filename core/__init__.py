@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - core package."""
+"""BacklogLens AI - core package."""

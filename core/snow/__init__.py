@@ -1,1 +1,1 @@
-"""Aged Ticket Advisor - core.snow package."""
+"""BacklogLens AI - core.snow package."""

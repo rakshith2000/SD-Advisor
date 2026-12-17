@@ -79,7 +79,7 @@ class Mailer:
         # deployment covering several groups should not have its mail appear
         # to come from one of them.
         return (str(self.settings.get('mail.from_name', '')).strip()
-                or 'Aged Ticket Advisor')
+                or 'BacklogLens AI')
 
     @property
     def host(self):
@@ -103,7 +103,7 @@ class Mailer:
 
     @property
     def subject_prefix(self):
-        return self.settings.get('mail.subject_prefix', '[SD Advisor]')
+        return self.settings.get('mail.subject_prefix', '[BacklogLens AI]')
 
     @property
     def always_bcc(self) -> List[str]:
@@ -156,7 +156,7 @@ class Mailer:
         message['To'] = ', '.join(recipients)
         if copies:
             message['Cc'] = ', '.join(copies)
-        message['Message-ID'] = make_msgid(domain='sd-advisor')
+        message['Message-ID'] = make_msgid(domain='backloglens')
         if self.reply_to:
             message['Reply-To'] = self.reply_to
 

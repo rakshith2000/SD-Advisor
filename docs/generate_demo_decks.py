@@ -150,7 +150,7 @@ class Deck:
         tb = _tb(slide, MARGIN, H - Inches(0.46), BODY_W, Inches(0.3))
         p = tb.text_frame.paragraphs[0]
         r = p.add_run()
-        r.text = f'Aged Ticket Advisor  ·  {self.subtitle}'
+        r.text = f'BacklogLens AI  ·  {self.subtitle}'
         r.font.size = Pt(9)
         r.font.color.rgb = MUTED
         r.font.name = FONT
@@ -502,7 +502,7 @@ def overview():
     d = Deck('Team introduction')
 
     d.title(
-        'Aged Ticket Advisor',
+        'BacklogLens AI',
         'Finding the tickets that are genuinely stuck - and saying what to do next',
         'A read-only companion to ServiceNow for any assignment group.  '
         'It never edits an incident.',
@@ -718,7 +718,7 @@ def detailed():
     d = Deck('Detailed walkthrough')
 
     d.title(
-        'Aged Ticket Advisor',
+        'BacklogLens AI',
         'Detailed walkthrough - signals, scoring, delivery and measurement',
         'Companion to the overview deck. Written for anyone who has to '
         'operate, audit or argue with this service.',

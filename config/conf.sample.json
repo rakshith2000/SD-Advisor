@@ -134,14 +134,14 @@
 
         "enabled": true,
         "_comment_from_name": "Display name on every outbound message. Keep it queue-neutral - a deployment covering several groups should not appear to come from one of them.",
-        "from_name": "Aged Ticket Advisor",
+        "from_name": "BacklogLens AI",
         "host": "mailhost.kohler.com",
         "port": 25,
         "use_starttls": false,
         "from_address": "sd-advisor@kohlerco.com",
         "reply_to": "servicedesk-leads@kohlerco.com",
         "always_bcc": [],
-        "subject_prefix": "[SD Advisor]"
+        "subject_prefix": "[BacklogLens AI]"
     },
 
     "web": {

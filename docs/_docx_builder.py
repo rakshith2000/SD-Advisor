@@ -62,7 +62,7 @@ def keep_with_next(paragraph):
 
 
 class Guide:
-    def __init__(self, footer_label='Aged Ticket Advisor',
+    def __init__(self, footer_label='BacklogLens AI',
                  header_label='Internal - IT Service Management Engineering'):
         self.footer_label = footer_label
         self.header_label = header_label

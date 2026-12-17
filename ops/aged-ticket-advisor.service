@@ -1,4 +1,4 @@
-# systemd unit for the Aged Ticket Advisor.
+# systemd unit for BacklogLens AI.
 #
 #   sudo cp ops/aged-ticket-advisor.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
@@ -10,7 +10,7 @@
 # process is what makes near-real-time alerting possible.
 
 [Unit]
-Description=Aged Ticket Advisor (service desk aged pending ticket review)
+Description=BacklogLens AI (service desk aged pending ticket review)
 Documentation=file:/genai/etc/scripts/aged_ticket_advisor/README.md
 After=network-online.target vault.service mysqld.service
 Wants=network-online.target

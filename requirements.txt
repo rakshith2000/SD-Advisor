@@ -1,4 +1,4 @@
-# Aged Ticket Advisor - runtime dependencies
+# BacklogLens AI - runtime dependencies
 # Many of these already exist in the shared genai_venv_1; pinned here so the
 # project can also stand up its own isolated venv.
 

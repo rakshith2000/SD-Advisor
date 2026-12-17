@@ -697,7 +697,7 @@ def cmd_doctor(args) -> int:
 # ---------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description='Aged Ticket Advisor')
+    parser = argparse.ArgumentParser(description='BacklogLens AI')
     parser.add_argument('--config', help='path to conf.json (default config/conf.json)')
 
     sub = parser.add_subparsers(dest='command', required=True)

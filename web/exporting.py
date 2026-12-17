@@ -451,7 +451,7 @@ def build_pdf(rows: Sequence[Dict[str, Any]],
         leftMargin=12 * mm, rightMargin=12 * mm,
         topMargin=12 * mm, bottomMargin=14 * mm,
         title='Aged pending ticket review',
-        author='Aged Ticket Advisor')
+        author='BacklogLens AI')
 
     styles = getSampleStyleSheet()
     cell = ParagraphStyle('cell', parent=styles['BodyText'], fontSize=7.2,
