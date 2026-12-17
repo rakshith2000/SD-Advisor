@@ -556,6 +556,11 @@ class UserStore:
                all_groups: Optional[List[str]] = None) -> int:
         role = (role or '').strip().upper()
         effective_groups = (all_groups if all_groups is not None else None) if role == 'ADMIN' else (assignment_groups or None)
+        # The column is a comma-separated string. all_groups arrives as a list,
+        # and pymysql expands a list parameter into a multi-column tuple, which
+        # MySQL rejects with error 1241 when two or more groups are configured.
+        if isinstance(effective_groups, (list, tuple, set)):
+            effective_groups = ', '.join(effective_groups) or None
         return self.db.insert('advisor_user', {
             'username': username.strip(),
             'full_name': full_name.strip() or username.strip(),
