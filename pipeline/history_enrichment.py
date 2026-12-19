@@ -124,6 +124,7 @@ class HistoryEnrichmentWorker:
         result = self._process_claimed([ticket], now)
         result['incident_number'] = number
         result['history_events'] = result.pop('event_counts', {}).get(number, 0)
+        result['error'] = result.pop('errors', {}).get(number)
         return result
 
     def _process_claimed(self, claimed: List[Dict[str, Any]],
@@ -131,6 +132,7 @@ class HistoryEnrichmentWorker:
         driver = None
         succeeded = failed = 0
         event_counts: Dict[str, int] = {}
+        errors: Dict[str, str] = {}
         try:
             driver = self._new_driver()
             self._sso_login(driver)
@@ -149,12 +151,16 @@ class HistoryEnrichmentWorker:
                     succeeded += 1
                 except Exception as exc:
                     self._mark_retry(ticket['incident_number'], exc, now)
+                    errors[ticket['incident_number']] = (
+                        f'{type(exc).__name__}: {exc}')
                     failed += 1
                     log.exception('History enrichment failed for %s',
                                   ticket['incident_number'])
         except Exception as exc:
             for ticket in claimed:
                 self._mark_retry(ticket['incident_number'], exc, now)
+                errors[ticket['incident_number']] = (
+                    f'{type(exc).__name__}: {exc}')
             failed = len(claimed)
             log.exception('History enrichment browser session failed')
         finally:
@@ -168,6 +174,7 @@ class HistoryEnrichmentWorker:
             'enabled': True, 'claimed': len(claimed),
             'succeeded': succeeded, 'failed': failed,
             'event_counts': event_counts,
+            'errors': errors,
         }
         log.info('History enrichment batch: %d claimed, %d succeeded, %d failed',
                  len(claimed), succeeded, failed)
@@ -450,6 +457,8 @@ class HistoryEnrichmentWorker:
         )
 
     def _open_ticket(self, driver, ticket: Dict[str, Any]) -> None:
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.common.by import By
         from selenium.webdriver.support.ui import WebDriverWait
 
         base_url = str(self.settings.require('servicenow.url')).rstrip('/')
@@ -464,9 +473,77 @@ class HistoryEnrichmentWorker:
         if not self._host_matches(driver.current_url, expected_host):
             raise HistoryEnrichmentError('Incident navigation left the ServiceNow host.')
         number = str(ticket['incident_number'])
-        wait.until(lambda browser: number in (browser.find_element(
-            'tag name', 'body').text or ''))
+
+        def incident_is_loaded(browser) -> bool:
+            browser.switch_to.default_content()
+            return self._incident_identifier_present(browser, number, sys_id, By)
+
+        try:
+            wait.until(incident_is_loaded)
+        except TimeoutException as exc:
+            location = driver.current_url
+            raise HistoryEnrichmentError(
+                f'Incident {number} did not appear in the ServiceNow page or its '
+                f'frames within {timeout}s. Current page: {location}. '
+                'Check whether nav_to.do reaches the incident form and whether the '
+                'configured account can view it.') from exc
+
         settle_seconds = max(
             0, int(self.settings.get('history_rpa.history_settle_seconds', 5)))
         if settle_seconds:
             time.sleep(settle_seconds)
+
+    @staticmethod
+    def _incident_identifier_present(driver, number: str,
+                                    sys_id: str, by) -> bool:
+        from selenium.common.exceptions import (
+            NoSuchElementException, StaleElementReferenceException,
+            WebDriverException,
+        )
+
+        def document_matches() -> bool:
+            try:
+                body_text = driver.find_element(by.TAG_NAME, 'body').text or ''
+                if number in body_text:
+                    return True
+                values = [
+                    (element.get_attribute('value') or '')
+                    for element in driver.find_elements(by.CSS_SELECTOR, 'input')
+                ]
+                return number in values or sys_id.lower() in {
+                    value.lower() for value in values}
+            except (NoSuchElementException, StaleElementReferenceException):
+                return False
+
+        def search_frames(depth: int) -> bool:
+            if document_matches():
+                return True
+            if depth >= 3:
+                return False
+            frames = driver.find_elements(by.TAG_NAME, 'iframe')
+            for index in range(len(frames)):
+                switched = False
+                try:
+                    frames = driver.find_elements(by.TAG_NAME, 'iframe')
+                    driver.switch_to.frame(frames[index])
+                    switched = True
+                    if search_frames(depth + 1):
+                        return True
+                except (NoSuchElementException, StaleElementReferenceException,
+                        WebDriverException):
+                    continue
+                finally:
+                    if switched:
+                        try:
+                            driver.switch_to.parent_frame()
+                        except WebDriverException:
+                            driver.switch_to.default_content()
+            return False
+
+        try:
+            return search_frames(0)
+        finally:
+            try:
+                driver.switch_to.default_content()
+            except WebDriverException:
+                pass

@@ -255,6 +255,93 @@ def test_root_no_sandbox_setting_does_not_disable_sandbox_for_nonroot(monkeypatc
     assert '--no-sandbox' not in options.arguments
 
 
+def test_ticket_ready_check_finds_incident_inside_service_now_iframe():
+    from selenium.webdriver.common.by import By
+
+    class Element:
+        def __init__(self, text='', value=''):
+            self.text = text
+            self.value = value
+
+        def get_attribute(self, name):
+            return self.value if name == 'value' else None
+
+    class Switch:
+        def __init__(self, driver):
+            self.driver = driver
+
+        def default_content(self):
+            self.driver.context = ()
+
+        def frame(self, frame):
+            self.driver.context += (frame,)
+
+        def parent_frame(self):
+            self.driver.context = self.driver.context[:-1]
+
+    class Driver:
+        def __init__(self):
+            self.context = ()
+            self.switch_to = Switch(self)
+
+        def find_element(self, by, selector):
+            if by == By.TAG_NAME and selector == 'body':
+                text = 'ServiceNow shell' if not self.context else 'INC2863150 Incident'
+                return Element(text)
+            raise AssertionError((by, selector))
+
+        def find_elements(self, by, selector):
+            if by == By.TAG_NAME and selector == 'iframe':
+                return ['gsft_main'] if not self.context else []
+            if by == By.CSS_SELECTOR and selector == 'input':
+                return []
+            return []
+
+    driver = Driver()
+
+    assert HistoryEnrichmentWorker._incident_identifier_present(
+        driver, 'INC2863150', 'a' * 32, By)
+    assert driver.context == ()
+
+
+def test_ticket_ready_check_rejects_shell_without_incident_record():
+    from selenium.webdriver.common.by import By
+
+    class Element:
+        text = 'ServiceNow login or shell'
+
+        @staticmethod
+        def get_attribute(_name):
+            return ''
+
+    class Switch:
+        @staticmethod
+        def default_content():
+            return None
+
+        @staticmethod
+        def parent_frame():
+            return None
+
+        @staticmethod
+        def frame(_frame):
+            return None
+
+    class Driver:
+        switch_to = Switch()
+
+        @staticmethod
+        def find_element(_by, _selector):
+            return Element()
+
+        @staticmethod
+        def find_elements(_by, _selector):
+            return []
+
+    assert not HistoryEnrichmentWorker._incident_identifier_present(
+        Driver(), 'INC2863150', 'a' * 32, By)
+
+
 def test_manual_refresh_requires_the_feature_to_be_enabled():
     db = FakeDb()
     enricher = worker(FakeSettings(), db=db)
