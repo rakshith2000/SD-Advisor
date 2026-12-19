@@ -232,6 +232,20 @@
         <span class="sub">Newest first &middot; system noise filtered out</span>
       </div>
       <div class="card-body">
+        {% if history_enrichment_status.enabled and history_enrichment_status.status != 'succeeded' %}
+        <p class="banner" role="status">
+          History enrichment: {{ history_enrichment_status.status|replace('_', ' ') }}.
+          {% if history_enrichment_status.last_error %}
+          The latest attempt failed; it will be retried automatically.
+          {% else %}
+          Activity will appear after the background worker refreshes this ticket.
+          {% endif %}
+        </p>
+        {% elif history_enrichment_status.enabled and history_enrichment_status.last_success_at %}
+        <p class="subtle">
+          History snapshot refreshed {{ history_enrichment_status.last_success_at | localdt(with_zone=True) }}.
+        </p>
+        {% endif %}
         {#
           One card per save, not per changed field - ServiceNow writes an
           audit row for every column, so creating an incident arrives here as
@@ -296,7 +310,11 @@
 
         </div>
         {% else %}
+        {% if history_enrichment_status.enabled and history_enrichment_status.status in ('pending', 'running', 'retry') %}
+        <p class="subtle">No saved activity is available yet; the history worker will retry automatically.</p>
+        {% else %}
         <p class="subtle">No activity could be loaded from ServiceNow.</p>
+        {% endif %}
         {% endif %}
         <dialog class="activity-image-modal" id="activity-image-modal"
                 aria-label="Image attachment viewer">

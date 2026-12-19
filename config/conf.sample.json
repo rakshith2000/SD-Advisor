@@ -27,6 +27,7 @@
         "paths": {
             "database": "sd_advisor_db",
             "servicenow": "snow_advisor",
+            "servicenow_rpa": "sd_advisor_sso",
             "smtp": "sd_advisor_smtp",
             "azure_openai": "sd_advisor_llm",
             "web": "sd_advisor_web"
@@ -57,6 +58,20 @@
         "_comment_groups": "Every queue this deployment covers - add as many as needed. Names must match sys_user_group.name exactly; `python run.py doctor` reports a near miss, which otherwise narrows every query to nothing and presents as a quiet empty board rather than an error.",
         "assignment_groups": ["Service Desk", "Desktop Support", "Network Operations"],
         "system_accounts": ["system", "guest", "cac.rest", "integration.user"]
+    },
+
+    "history_rpa": {
+        "enabled": false,
+        "refresh_interval_days": 1,
+        "max_tickets_per_run": 5,
+        "min_interval_seconds": 10,
+        "history_settle_seconds": 5,
+        "worker_interval_minutes": 5,
+        "headless": true,
+        "chrome_binary": "",
+        "chrome_driver_path": "",
+        "page_load_timeout_seconds": 60,
+        "sso_allowed_hosts": ["login.microsoftonline.com"]
     },
 
     "sla": {

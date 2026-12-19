@@ -946,13 +946,24 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             'SELECT * FROM watched_ticket WHERE incident_number = %s', (number,)) or {}
 
         timeline: List[Dict[str, Any]] = []
+        history_enrichment_status = {'enabled': False, 'status': 'disabled'}
         try:
             from pipeline.signals import build_timeline
-            history = ctx.incidents.get_history(ticket.get('sys_id', ''))
+            enricher = getattr(ctx, 'history_enrichment', None)
+            if enricher is not None:
+                history, history_enrichment_status = enricher.history_for(ticket)
+            else:
+                history = ctx.incidents.get_history(ticket.get('sys_id', ''))
             timeline = build_timeline(history, ticket.get('caller_name') or '',
                                       ctx.settings.system_accounts)
         except Exception:
-            log.debug('Could not load live history for %s', number)
+            log.exception('Could not load history for %s', number)
+            if bool(ctx.settings.get('history_rpa.enabled', False)):
+                history_enrichment_status = {
+                    'enabled': True,
+                    'status': 'retry',
+                    'last_error': 'The saved history snapshot could not be read.',
+                }
 
         image_attachments = []
         image_attachments_error = False
@@ -985,6 +996,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                       knowledge=knowledge,
                       activity=merge_image_attachments(
                           group_activity(timeline, limit=0), image_attachments),
+                      history_enrichment_status=history_enrichment_status,
                       snooze=snooze,
                       image_attachments=image_attachments,
                       image_attachments_error=image_attachments_error,

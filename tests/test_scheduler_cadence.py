@@ -161,6 +161,7 @@ class StubRunner:
         return body
 
     stream_tick = _named('stream_tick')
+    history_enrichment_pass = _named('history_enrichment_pass')
     hourly_refresh = _named('hourly_refresh')
     recommendation_pass = _named('recommendation_pass')
     daily_digest = _named('daily_digest')
@@ -189,6 +190,12 @@ class TestTheScheduledJobs:
 
     def test_the_hourly_job_is_registered(self):
         assert 'hourly' in self.jobs()
+
+    def test_the_history_worker_is_a_separate_scheduled_job(self):
+        job = self.jobs()['history-enrichment']
+        assert job.func.__name__ == 'history_enrichment_pass'
+        assert job.trigger.interval.total_seconds() == 5 * 60
+        assert job.executor == 'history'
 
     def test_it_runs_the_full_refresh_by_default(self):
         assert self.jobs()['hourly'].func.__name__ == 'hourly_refresh'

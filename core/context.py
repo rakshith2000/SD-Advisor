@@ -25,6 +25,7 @@ from core.snow.knowledge import KnowledgeReader
 from core.snow.sla import SlaReader
 from core.vault_client import VaultClient
 from pipeline.advisor import Advisor
+from pipeline.history_enrichment import HistoryEnrichmentWorker
 from pipeline.retrieval import Retriever, VectorIndex
 from pipeline.scoring import load_weights
 from pipeline.sync import TicketSync
@@ -62,6 +63,8 @@ class AppContext:
 
         self.snow = ServiceNowClient(settings, self.vault)
         self.incidents = IncidentReader(self.snow, settings.assignment_groups)
+        self.history_enrichment = HistoryEnrichmentWorker(
+            self.db, self.incidents, self.vault, settings)
         self.sla = SlaReader(self.snow, settings)
         self.knowledge = KnowledgeReader(self.snow)
         self.directory = DirectoryReader(self.snow)

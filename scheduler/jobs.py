@@ -16,6 +16,9 @@ APScheduler with coalescing and max_instances=1 per job: if a run overruns its
 interval the next one is skipped rather than stacking up, which is the failure
 failure mode that would turn a slow ServiceNow period into a backlog of
 concurrent runs.
+
+The browser worker has its own single-thread executor. A slow SSO flow or page
+load therefore cannot occupy a slot used by sync, recommendations or digests.
 """
 
 import datetime
@@ -64,6 +67,13 @@ class JobRunner:
             return self.orchestrator.refresh_recommendations(limit=limit)
         except Exception:
             log.exception('Recommendation pass failed')
+            return {'error': True}
+
+    def history_enrichment_pass(self) -> Dict[str, Any]:
+        try:
+            return self.ctx.history_enrichment.run_batch()
+        except Exception:
+            log.exception('History enrichment pass failed')
             return {'error': True}
 
     def hourly_refresh(self, limit: Optional[int] = None) -> Dict[str, Any]:
@@ -319,6 +329,10 @@ def build_scheduler(context) -> BackgroundScheduler:
 
     scheduler = BackgroundScheduler(
         timezone='UTC',
+        executors={
+            'default': {'type': 'threadpool', 'max_workers': 10},
+            'history': {'type': 'threadpool', 'max_workers': 1},
+        },
         job_defaults={'coalesce': True, 'max_instances': 1, 'misfire_grace_time': 300},
     )
 
@@ -326,6 +340,15 @@ def build_scheduler(context) -> BackgroundScheduler:
     scheduler.add_job(runner.stream_tick, IntervalTrigger(minutes=stream_minutes),
                       id='stream', name='Delta sync, signals and risk alerts',
                       next_run_time=utc_now() + datetime.timedelta(seconds=30))
+
+    history_minutes = int(settings.get('history_rpa.worker_interval_minutes', 5))
+    scheduler.add_job(
+        runner.history_enrichment_pass,
+        IntervalTrigger(minutes=history_minutes),
+        id='history-enrichment',
+        name='Rate-limited ServiceNow history enrichment',
+        executor='history',
+        next_run_time=utc_now() + datetime.timedelta(seconds=45))
 
     # The hourly cadence. A full sync in front of the LLM pass is what keeps
     # departed tickets - resolved, reassigned out - off the board within the

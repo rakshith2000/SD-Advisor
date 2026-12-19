@@ -79,7 +79,7 @@ class Orchestrator:
                     baselines, system_accounts) -> Dict[str, Any]:
         number = ticket['incident_number']
 
-        history = self.ctx.incidents.get_history(ticket['sys_id'])
+        history, _history_status = self._ticket_history(ticket)
         sla_summary = self.ctx.sla.summarise(self.ctx.sla.get_for_task(number))
 
         change_record = self._dependency_record('change', ticket.get('rfc'))
@@ -107,6 +107,12 @@ class Orchestrator:
 
         self._store_signals(number, ticket.get('assignment_group'), signals, scoring)
         return signals
+
+    def _ticket_history(self, ticket: Dict[str, Any]):
+        enricher = getattr(self.ctx, 'history_enrichment', None)
+        if enricher is not None:
+            return enricher.history_for(ticket)
+        return self.ctx.incidents.get_history(ticket['sys_id']), {'enabled': False}
 
     def _dependency_record(self, kind: str, number: Optional[str]) -> Optional[Dict[str, Any]]:
         if not number or not str(number).strip():
@@ -288,15 +294,17 @@ class Orchestrator:
         # The stored row has no timeline; rebuild it only when a recommendation
         # is actually going to be generated.
         ticket = self.db.query_one(
-            'SELECT sys_id, caller_name FROM watched_ticket WHERE incident_number = %s',
+            'SELECT incident_number, sys_id, caller_name FROM watched_ticket '
+            'WHERE incident_number = %s',
             (number,))
         if ticket:
             from pipeline.signals import build_timeline
             try:
-                history = self.ctx.incidents.get_history(ticket['sys_id'])
+                history, _history_status = self._ticket_history(ticket)
                 signals['_timeline'] = build_timeline(
                     history, ticket.get('caller_name') or '', self.settings.system_accounts)
             except Exception:
+                log.exception('Could not load history for recommendation %s', number)
                 signals['_timeline'] = []
         else:
             signals['_timeline'] = []

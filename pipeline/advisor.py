@@ -34,7 +34,8 @@ _CACHE_SIGNALS = (
 
 
 def compute_input_hash(ticket: Dict[str, Any], signals: Dict[str, Any],
-                       timeline_length: int, evidence_refs: List[str]) -> str:
+                       timeline: List[Dict[str, Any]],
+                       evidence_refs: List[str]) -> str:
     """Stable fingerprint of the analysis inputs.
 
     Deliberately excludes continuously-drifting values such as age_days and
@@ -47,7 +48,7 @@ def compute_input_hash(ticket: Dict[str, Any], signals: Dict[str, Any],
         'ticket': {k: ticket.get(k) for k in _CACHE_KEYS},
         'signals': {k: signals.get(k) for k in _CACHE_SIGNALS},
         'flags': sorted(signals.get('risk_flags') or []),
-        'timeline_length': timeline_length,
+        'timeline': timeline,
         'evidence': sorted(evidence_refs),
     }
     blob = json.dumps(payload, sort_keys=True, default=str)
@@ -83,7 +84,7 @@ class Advisor:
 
         evidence_refs = ([s.get('number', '') for s in similar]
                          + [a.get('number', '') for a in kb_articles])
-        input_hash = compute_input_hash(ticket, signals, len(timeline), evidence_refs)
+        input_hash = compute_input_hash(ticket, signals, timeline, evidence_refs)
 
         if not force:
             hit = self.cached(number, input_hash)

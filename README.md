@@ -106,11 +106,45 @@ work note and a drafted caller message.
 `NO_ACTION_NEEDED` is a first-class answer. A tool that flags everything gets
 ignored within a fortnight.
 
+### Optional ServiceNow history recovery
+
+Set `vault.paths.servicenow_rpa` to a Vault KV path containing `username` and
+`password` keys for the Kohler SSO account. Keep the actual credentials in
+Vault, not in `conf.json`, and grant the app's Vault policy read access to that
+path. Install Chrome/Chromium on the service host; set
+`history_rpa.chrome_binary` and/or `history_rpa.chrome_driver_path` only when
+the defaults cannot locate them. Apply
+`db/migrations/012_history_enrichment.sql` to existing databases (new installs
+get the tables from `db/schema.sql`).
+
+The feature is off by default. Turn on **RPA history enrichment** in
+`/admin/settings` under **History enrichment**, or set
+`history_rpa.enabled` in `conf.json`. The switch applies live. The scheduler
+checks for due aged tickets on its own cadence, processes a limited batch, and
+waits after each page loads and between incident pages. Failed attempts are
+retried with increasing delays. Signals, recommendations and ticket activity
+read the saved snapshot while the feature is on; they do not launch a browser
+in a request or analysis thread. The browser has a dedicated single-thread
+scheduler lane so slow SSO or page loads do not consume the normal scheduler's
+workers. When no snapshot exists yet, the page marks history as pending.
+
+The sample SSO flow supports the Microsoft email/password screens. It fails
+closed if the login redirects to an unapproved host or requires an additional
+verification step the unattended worker cannot complete. It does not attempt
+to bypass MFA or conditional access; use an organization-approved service
+account/sign-in policy for unattended operation. Ensure Chrome and its driver
+are available to the service account before enabling the feature.
+
 ---
 
 ## Safety
 
 - **Read-only.** No write client to ServiceNow exists in the codebase.
+- **History recovery is opt-in.** When enabled, a bounded Selenium worker
+  signs in through the configured SSO flow, opens aged incidents, then reads
+  `sys_history_line` through the existing read-only REST client. Events are
+  retained locally so later ServiceNow cleanup does not erase the advisor's
+  copy. The worker does not update incidents, comments or work notes.
 - **PII redaction before the prompt.** Phones, emails, card/SSN patterns, API
   keys, JWTs, private keys and `password: X` assignments are replaced with
   stable placeholders and restored in the rendered output, so drafted text still
@@ -263,7 +297,7 @@ delivery/     mailer · digest builder · dispatcher · HTML templates
 web/          FastAPI app · auth · Jinja templates · CSS
 scheduler/    APScheduler job definitions
 ops/          index builder · systemd unit · install script
-db/schema.sql 11 tables + the v_current_board view
+db/schema.sql application tables + the v_current_board view
 tests/        74 tests over the signal, scoring and redaction layers
 ```
 

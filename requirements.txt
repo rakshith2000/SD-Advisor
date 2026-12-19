@@ -27,6 +27,7 @@ APScheduler==3.11.0
 
 # --- Data / integrations ---
 requests==2.32.3
+selenium>=4.27,<5
 PyMySQL==1.1.1
 hvac==2.3.0
 numpy==2.0.2

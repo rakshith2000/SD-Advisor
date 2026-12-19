@@ -523,6 +523,14 @@ class TestLiveSettings:
     def test_shadow_mode_is_marked_live(self):
         assert admin_settings.BY_KEY['runtime.shadow_mode'].applies == LIVE
 
+    def test_history_rpa_toggle_is_live_and_defaults_off(self, settings):
+        assert admin_settings.BY_KEY['history_rpa.enabled'].applies == LIVE
+        assert settings.get('history_rpa.enabled', False) is False
+        rows = admin_settings.rows_for(settings, 'history')
+        enabled = next(r for r in rows if r['spec'].key == 'history_rpa.enabled')
+        assert enabled['value'] is False
+        assert enabled['file_value'] is False
+
     def test_the_mailer_sees_shadow_mode_change(self, settings):
         mailer = self.mailer(settings)
         assert mailer.shadow is True

@@ -95,6 +95,8 @@ Write these before starting the service (paths are configurable in conf.json):
 
   vault kv put secret/sd_advisor_db      <dbuser>=<dbpassword>
   vault kv put secret/snow_advisor       <snowuser>=<snowpassword>
+  # Optional browser SSO credentials for history recovery (keep in Vault):
+  vault kv put secret/sd_advisor_sso username=<kohler-email> password=<password>
   vault kv put secret/sd_advisor_llm     azure_endpoint=https://... \
                                          azure_api_key=... \
                                          azure_api_version=2024-10-21
@@ -107,6 +109,8 @@ Write these before starting the service (paths are configurable in conf.json):
 The ServiceNow account needs READ on: incident, sys_history_line, task_sla,
 kb_knowledge, m2m_kb_task, change_request, problem, sys_user. It needs no
 write permission anywhere.
+The optional SSO account is used only by the browser history-enrichment
+worker, which is disabled by default.
 SECRETS
 
 # ---------------------------------------------------------------------------

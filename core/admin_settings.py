@@ -145,6 +145,9 @@ SECTIONS = [
      '◳'),
     ('schedule', 'Schedule',
      'How often each background pass runs.', '⟳'),
+    ('history', 'History enrichment',
+     'Refresh retained ServiceNow history through a controlled browser worker.',
+     '↻'),
     ('model', 'Recommendations',
      'Thresholds on the language model output.', '◇'),
 ]
@@ -265,6 +268,33 @@ SPECS: List[Spec] = [
          'to another team. Off leaves that to the daily digest.',
          applies=RESTART),
 
+    # -- ServiceNow history recovery --------------------------------------
+    Spec('history_rpa.enabled', 'RPA history enrichment', BOOL, 'history',
+         'When on, the background worker opens aged incidents through the '
+         'ServiceNow UI, then saves their history locally. Credentials are '
+         'read from the configured Vault path; no credentials are stored here.'),
+    Spec('history_rpa.refresh_interval_days', 'Refresh history every (days)',
+         INT, 'history',
+         'Minimum time between successful browser visits for each aged ticket.',
+         minimum=1, maximum=30),
+    Spec('history_rpa.max_tickets_per_run', 'Tickets per worker run', INT,
+         'history',
+         'Upper bound on tickets opened in one batch.',
+         minimum=1, maximum=100),
+    Spec('history_rpa.min_interval_seconds', 'Delay between tickets (seconds)',
+         INT, 'history',
+         'Rate limit between ServiceNow incident pages in a browser batch.',
+         minimum=0, maximum=600),
+    Spec('history_rpa.history_settle_seconds', 'Wait after opening a ticket (seconds)',
+         INT, 'history',
+         'Allow the ServiceNow activity/history view to finish loading before '
+         'the REST history fetch.',
+         minimum=0, maximum=60),
+    Spec('history_rpa.worker_interval_minutes', 'Worker schedule (minutes)',
+         INT, 'history',
+         'How often the isolated background worker checks for due tickets.',
+         applies=RESTART, minimum=1, maximum=1440),
+
     # -- model -------------------------------------------------------------
     Spec('llm.min_confidence_to_surface', 'Minimum confidence to surface',
          NUMBER, 'model',
@@ -278,6 +308,15 @@ SPECS: List[Spec] = [
 ]
 
 BY_KEY: Dict[str, Spec] = {spec.key: spec for spec in SPECS}
+
+HISTORY_RPA_DEFAULTS = {
+    'history_rpa.enabled': False,
+    'history_rpa.refresh_interval_days': 1,
+    'history_rpa.max_tickets_per_run': 5,
+    'history_rpa.min_interval_seconds': 10,
+    'history_rpa.history_settle_seconds': 5,
+    'history_rpa.worker_interval_minutes': 5,
+}
 
 # Prefixes that must never become editable, asserted by the test suite rather
 # than merely intended. Everything here either carries a credential, points at
@@ -354,16 +393,17 @@ def rows_for(settings, section: str) -> List[Dict[str, Any]]:
     rows = []
     for spec in section_specs(section):
         overridden = spec.key in active
+        default = HISTORY_RPA_DEFAULTS.get(spec.key)
         rows.append({
             'spec': spec,
-            'value': settings.get(spec.key),
-            'file_value': settings.file_value(spec.key),
+            'value': settings.get(spec.key, default),
+            'file_value': settings.file_value(spec.key, default),
             'overridden': overridden,
             # Shown only when it differs, so the page explains itself at
             # exactly the point where the file and the database disagree.
             'differs_from_file': (overridden
                                   and active.get(spec.key)
-                                  != settings.file_value(spec.key)),
+                                  != settings.file_value(spec.key, default)),
         })
     return rows
 
