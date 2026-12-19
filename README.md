@@ -128,6 +128,14 @@ in a request or analysis thread. The browser has a dedicated single-thread
 scheduler lane so slow SSO or page loads do not consume the normal scheduler's
 workers. When no snapshot exists yet, the page marks history as pending.
 
+Chrome should run as an unprivileged service account. If the deployment
+cannot do that and the process must run as root, explicitly set
+`history_rpa.allow_root_no_sandbox` to `true` in `conf.json`. This adds
+Chrome's `--no-sandbox` flag and materially weakens browser isolation; the
+worker logs a warning, and the setting is intentionally not exposed in the
+admin UI. Use this only on a tightly controlled host that visits the trusted
+ServiceNow instance. Never browse arbitrary sites with this Chrome process.
+
 For a one-ticket operational test, first sync the incident into the active
 configured-group scope and enable history RPA, then run:
 

@@ -190,6 +190,71 @@ def test_sso_credentials_are_only_sent_to_an_allowlisted_host():
         'login.microsoftonline.com', None)
 
 
+def test_root_browser_requires_explicit_no_sandbox_opt_in(monkeypatch):
+    import pipeline.history_enrichment as module
+
+    class Options:
+        def __init__(self):
+            self.arguments = []
+
+        def add_argument(self, argument):
+            self.arguments.append(argument)
+
+    monkeypatch.setattr(module, '_is_root_process', lambda: True)
+    options = Options()
+    enricher = worker(FakeSettings())
+
+    try:
+        enricher._configure_root_sandbox(options)
+    except Exception as exc:
+        assert 'allow_root_no_sandbox=true' in str(exc)
+    else:
+        raise AssertionError('root must not run Chrome without explicit opt-in')
+    assert '--no-sandbox' not in options.arguments
+
+
+def test_root_browser_adds_no_sandbox_only_when_explicitly_enabled(monkeypatch):
+    import pipeline.history_enrichment as module
+
+    class Options:
+        def __init__(self):
+            self.arguments = []
+
+        def add_argument(self, argument):
+            self.arguments.append(argument)
+
+    monkeypatch.setattr(module, '_is_root_process', lambda: True)
+    options = Options()
+    enricher = worker(FakeSettings(**{
+        'history_rpa.allow_root_no_sandbox': True,
+    }))
+
+    enricher._configure_root_sandbox(options)
+
+    assert options.arguments == ['--no-sandbox']
+
+
+def test_root_no_sandbox_setting_does_not_disable_sandbox_for_nonroot(monkeypatch):
+    import pipeline.history_enrichment as module
+
+    class Options:
+        def __init__(self):
+            self.arguments = []
+
+        def add_argument(self, argument):
+            self.arguments.append(argument)
+
+    monkeypatch.setattr(module, '_is_root_process', lambda: False)
+    options = Options()
+    enricher = worker(FakeSettings(**{
+        'history_rpa.allow_root_no_sandbox': True,
+    }))
+
+    enricher._configure_root_sandbox(options)
+
+    assert '--no-sandbox' not in options.arguments
+
+
 def test_manual_refresh_requires_the_feature_to_be_enabled():
     db = FakeDb()
     enricher = worker(FakeSettings(), db=db)

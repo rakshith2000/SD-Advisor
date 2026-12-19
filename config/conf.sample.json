@@ -68,6 +68,8 @@
         "history_settle_seconds": 5,
         "worker_interval_minutes": 5,
         "headless": true,
+        "_comment_root_sandbox": "Keep false unless the worker must run as root. Setting true adds Chrome's --no-sandbox flag and materially reduces browser isolation.",
+        "allow_root_no_sandbox": false,
         "chrome_binary": "",
         "chrome_driver_path": "",
         "page_load_timeout_seconds": 60,

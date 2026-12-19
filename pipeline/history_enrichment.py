@@ -3,6 +3,7 @@
 import datetime
 import hashlib
 import json
+import os
 import time
 from typing import Any, Dict, List, Tuple
 from urllib.parse import quote, urlparse
@@ -11,6 +12,11 @@ from core.logging_setup import get_logger
 from core.timeutil import TS_FORMAT, utc_now
 
 log = get_logger('pipeline.history_enrichment')
+
+
+def _is_root_process() -> bool:
+    get_effective_uid = getattr(os, 'geteuid', None)
+    return get_effective_uid is not None and get_effective_uid() == 0
 
 
 class HistoryEnrichmentError(RuntimeError):
@@ -304,6 +310,7 @@ class HistoryEnrichmentWorker:
         options.add_argument('--incognito')
         options.add_argument('--window-size=1280,1000')
         options.add_argument('--disable-gpu')
+        self._configure_root_sandbox(options)
 
         binary = str(self.settings.get('history_rpa.chrome_binary', '') or '').strip()
         if binary:
@@ -313,6 +320,29 @@ class HistoryEnrichmentWorker:
         if driver_path:
             return webdriver.Chrome(service=Service(driver_path), options=options)
         return webdriver.Chrome(options=options)
+
+    def _configure_root_sandbox(self, options) -> None:
+        """Only disable Chrome's sandbox for root when explicitly configured."""
+        is_root = _is_root_process()
+        allow_root_no_sandbox = bool(
+            self.settings.get('history_rpa.allow_root_no_sandbox', False))
+
+        if is_root and not allow_root_no_sandbox:
+            raise HistoryEnrichmentError(
+                'Chrome cannot run as root with its sandbox enabled. Prefer running '
+                'the worker as an unprivileged account. If that is not possible, '
+                'explicitly set history_rpa.allow_root_no_sandbox=true and accept '
+                'the reduced browser isolation risk.')
+        if is_root:
+            log.warning(
+                'Starting Chrome as root with --no-sandbox. Browser isolation is '
+                'disabled; restrict this host and the browser to the trusted '
+                'ServiceNow instance.')
+            options.add_argument('--no-sandbox')
+        elif allow_root_no_sandbox:
+            log.warning(
+                'history_rpa.allow_root_no_sandbox is set, but the process is '
+                'not root; Chrome sandbox remains enabled.')
 
     def _sso_login(self, driver) -> None:
         try:
