@@ -4,6 +4,7 @@
     python run.py serve            # web UI + scheduler (the normal daemon)
     python run.py web              # web UI only
     python run.py sync [--full]    # one sync pass
+    python run.py history-refresh INC0012345  # refresh one in-scope ticket
     python run.py signals          # recompute signals for the aged backlog
     python run.py recommend [-n N] # LLM pass
     python run.py digest [--no-agents]
@@ -99,6 +100,27 @@ def cmd_sync(args) -> int:
     ctx = get_context(args.config)
     _pretty(ctx.sync.run(full=args.full))
     return 0
+
+
+def cmd_history_refresh(args) -> int:
+    """Run one immediate, scoped history enrichment for operational testing."""
+    ctx = get_context(args.config)
+    from pipeline.history_enrichment import HistoryEnrichmentError
+
+    try:
+        result = ctx.history_enrichment.run_ticket(args.incident_number)
+    except HistoryEnrichmentError as exc:
+        log.error('History refresh could not start for %s: %s',
+                  args.incident_number, exc)
+        _pretty({
+            'incident_number': args.incident_number,
+            'status': 'not_started',
+            'error': str(exc),
+        })
+        return 1
+
+    _pretty(result)
+    return 0 if result.get('succeeded') == 1 and result.get('failed') == 0 else 1
 
 
 def cmd_signals(args) -> int:
@@ -708,6 +730,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('sync', help='sync tickets from ServiceNow')
     p.add_argument('--full', action='store_true', help='full backlog rather than delta')
     p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser(
+        'history-refresh',
+        help='open one active, synced in-scope incident and save its history')
+    p.add_argument('incident_number', help='ServiceNow incident number, e.g. INC0012345')
+    p.set_defaults(func=cmd_history_refresh)
 
     sub.add_parser('signals', help='recompute deterministic signals').set_defaults(func=cmd_signals)
 

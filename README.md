@@ -128,6 +128,18 @@ in a request or analysis thread. The browser has a dedicated single-thread
 scheduler lane so slow SSO or page loads do not consume the normal scheduler's
 workers. When no snapshot exists yet, the page marks history as pending.
 
+For a one-ticket operational test, first sync the incident into the active
+configured-group scope and enable history RPA, then run:
+
+```bash
+python run.py history-refresh INC0012345
+```
+
+This command forces a refresh even if the regular refresh interval has not
+elapsed, but still refuses out-of-scope tickets and tickets already leased by
+another worker. It prints a JSON result including the fetched event count and
+returns a non-zero exit status if the refresh fails.
+
 The sample SSO flow supports the Microsoft email/password screens. It fails
 closed if the login redirects to an unapproved host or requires an additional
 verification step the unattended worker cannot complete. It does not attempt
@@ -246,6 +258,7 @@ Read on `incident`, `sys_history_line`, `task_sla`, `kb_knowledge`,
 | `run.py serve` | Web UI + scheduler (the systemd daemon) |
 | `run.py web` | Web UI only |
 | `run.py sync [--full]` | One sync pass |
+| `run.py history-refresh INC...` | Immediately refresh one active, synced in-scope ticket |
 | `run.py signals` | Recompute signals and scores |
 | `run.py recommend [-n N] [--force]` | LLM pass |
 | `run.py digest [--no-agents]` | Build and send digests |

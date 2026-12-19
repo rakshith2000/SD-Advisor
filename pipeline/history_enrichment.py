@@ -79,8 +79,52 @@ class HistoryEnrichmentWorker:
         if not claimed:
             return {'enabled': True, 'claimed': 0, 'succeeded': 0, 'failed': 0}
 
+        return self._process_claimed(claimed, now)
+
+    def run_ticket(self, incident_number: str) -> Dict[str, Any]:
+        """Immediately enrich one active ticket already synced in this scope."""
+        if not self.enabled:
+            raise HistoryEnrichmentError(
+                'History RPA is disabled. Enable history_rpa.enabled before running it.')
+
+        number = incident_number.strip()
+        ticket = self.db.query_one(
+            'SELECT incident_number, sys_id, assignment_group FROM watched_ticket '
+            'WHERE incident_number = %s AND active = 1', (number,))
+        if not ticket:
+            raise HistoryEnrichmentError(
+                f'{number} is not in the active synced ticket scope. Run a sync first '
+                'and verify its status and assignment group.')
+
+        groups = getattr(self.incidents, 'assignment_groups',
+                         self.settings.assignment_groups)
+        if groups and ticket.get('assignment_group') not in groups:
+            raise HistoryEnrichmentError(
+                f'{number} is outside the configured assignment-group scope.')
+
+        if not ticket.get('sys_id'):
+            raise HistoryEnrichmentError(f'{number} has no ServiceNow sys_id in the local snapshot.')
+
+        now = utc_now()
+        page_timeout = int(self.settings.get('history_rpa.page_load_timeout_seconds', 60))
+        interval = int(self.settings.get('history_rpa.min_interval_seconds', 10))
+        settle = int(self.settings.get('history_rpa.history_settle_seconds', 5))
+        lease_minutes = max(20, (page_timeout + interval + settle + 59) // 60)
+        refresh_before = now + datetime.timedelta(seconds=1)
+        if not self._claim(ticket, now, refresh_before, lease_minutes, force=True):
+            raise HistoryEnrichmentError(
+                f'{number} is already being processed by another history worker.')
+
+        result = self._process_claimed([ticket], now)
+        result['incident_number'] = number
+        result['history_events'] = result.pop('event_counts', {}).get(number, 0)
+        return result
+
+    def _process_claimed(self, claimed: List[Dict[str, Any]],
+                         now: datetime.datetime) -> Dict[str, Any]:
         driver = None
         succeeded = failed = 0
+        event_counts: Dict[str, int] = {}
         try:
             driver = self._new_driver()
             self._sso_login(driver)
@@ -95,6 +139,7 @@ class HistoryEnrichmentWorker:
                     history = self.incidents.get_history(ticket['sys_id'])
                     self._store_history(ticket['incident_number'], history, now)
                     self._mark_succeeded(ticket['incident_number'], now)
+                    event_counts[ticket['incident_number']] = len(history)
                     succeeded += 1
                 except Exception as exc:
                     self._mark_retry(ticket['incident_number'], exc, now)
@@ -116,6 +161,7 @@ class HistoryEnrichmentWorker:
         result = {
             'enabled': True, 'claimed': len(claimed),
             'succeeded': succeeded, 'failed': failed,
+            'event_counts': event_counts,
         }
         log.info('History enrichment batch: %d claimed, %d succeeded, %d failed',
                  len(claimed), succeeded, failed)
@@ -152,7 +198,7 @@ class HistoryEnrichmentWorker:
 
     def _claim(self, ticket: Dict[str, Any], now: datetime.datetime,
                refresh_before: datetime.datetime,
-               lease_minutes: int) -> bool:
+               lease_minutes: int, force: bool = False) -> bool:
         number = ticket['incident_number']
         self.db.insert('history_enrichment_job', {
             'incident_number': number,
@@ -166,17 +212,27 @@ class HistoryEnrichmentWorker:
             'last_error': None,
             'updated_at': now,
         }, ignore=True)
+        eligible = (
+            "status = 'PENDING' OR status = 'RETRY' OR status = 'SUCCEEDED' "
+            "OR (status = 'RUNNING' AND lease_until <= %s)"
+            if force else
+            "status = 'PENDING' OR (status = 'RETRY' AND "
+            "(next_attempt_at IS NULL OR next_attempt_at <= %s)) "
+            "OR (status = 'SUCCEEDED' AND last_success_at <= %s) "
+            "OR (status = 'RUNNING' AND lease_until <= %s)"
+        )
+        claim_params = [ticket['sys_id'], now, now + datetime.timedelta(minutes=lease_minutes),
+                        now, number]
+        if force:
+            claim_params.append(now)
+        else:
+            claim_params.extend([now, refresh_before, now])
         changed = self.db.execute(
             "UPDATE history_enrichment_job SET status = 'RUNNING', sys_id = %s, "
             'attempt_count = attempt_count + 1, last_attempt_at = %s, '
             'next_attempt_at = NULL, lease_until = %s, updated_at = %s '
-            'WHERE incident_number = %s AND (status = \'PENDING\' '
-            "OR (status = 'RETRY' AND "
-            '(next_attempt_at IS NULL OR next_attempt_at <= %s)) '
-            "OR (status = 'SUCCEEDED' AND last_success_at <= %s) "
-            "OR (status = 'RUNNING' AND lease_until <= %s))",
-            (ticket['sys_id'], now, now + datetime.timedelta(minutes=lease_minutes), now,
-             number, now, refresh_before, now))
+            f'WHERE incident_number = %s AND ({eligible})',
+            claim_params)
         return changed > 0
 
     def _store_history(self, number: str,

@@ -25,9 +25,11 @@ class FakeSettings:
 
 
 class FakeDb:
-    def __init__(self, job=None, events=None):
+    def __init__(self, job=None, events=None, ticket=None, claim_result=1):
         self.job = job
         self.events = events or []
+        self.ticket = ticket
+        self.claim_result = claim_result
         self.queries = []
         self.writes = []
 
@@ -35,6 +37,8 @@ class FakeDb:
         self.queries.append((sql, params))
         if 'history_enrichment_job' in sql:
             return self.job
+        if 'FROM watched_ticket' in sql:
+            return self.ticket
         return None
 
     def query(self, sql, params=()):
@@ -43,10 +47,14 @@ class FakeDb:
 
     def execute(self, sql, params=()):
         self.writes.append((sql, params))
-        return 1
+        return self.claim_result
 
     def insert(self, table, data, ignore=False):
         self.writes.append((table, data, ignore))
+        return 1
+
+    def update(self, table, values, conditions):
+        self.writes.append((table, values, conditions))
         return 1
 
     def execute_many(self, sql, rows):
@@ -180,3 +188,73 @@ def test_sso_credentials_are_only_sent_to_an_allowlisted_host():
         'login.microsoftonline.com.attacker.example', ['login.microsoftonline.com'])
     assert not HistoryEnrichmentWorker._sso_host_allowed(
         'login.microsoftonline.com', None)
+
+
+def test_manual_refresh_requires_the_feature_to_be_enabled():
+    db = FakeDb()
+    enricher = worker(FakeSettings(), db=db)
+
+    try:
+        enricher.run_ticket('INC123')
+    except Exception as exc:
+        assert 'disabled' in str(exc)
+    else:
+        raise AssertionError('manual RPA should respect the off switch')
+    assert db.queries == []
+
+
+def test_manual_refresh_requires_a_ticket_in_active_local_scope():
+    db = FakeDb(ticket=None)
+    enricher = worker(FakeSettings(**{'history_rpa.enabled': True}), db=db)
+
+    try:
+        enricher.run_ticket('INC123')
+    except Exception as exc:
+        assert 'active synced ticket scope' in str(exc)
+    else:
+        raise AssertionError('untracked ticket should not be opened')
+
+
+def test_manual_refresh_runs_ticket_and_reports_history_count(monkeypatch):
+    db = FakeDb(ticket={
+        'incident_number': 'INC123',
+        'sys_id': 'a' * 32,
+        'assignment_group': 'Service Desk',
+    })
+    incidents = FakeIncidents([{'field': 'work_notes', 'new': 'Called'}])
+    enricher = worker(
+        FakeSettings(**{'history_rpa.enabled': True}), db=db, incidents=incidents)
+
+    class Driver:
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(enricher, '_new_driver', lambda: Driver())
+    monkeypatch.setattr(enricher, '_sso_login', lambda _driver: None)
+    monkeypatch.setattr(enricher, '_open_ticket', lambda _driver, _ticket: None)
+
+    result = enricher.run_ticket('INC123')
+
+    assert result['incident_number'] == 'INC123'
+    assert result['claimed'] == 1
+    assert result['succeeded'] == 1
+    assert result['failed'] == 0
+    assert result['history_events'] == 1
+    assert incidents.calls == ['a' * 32]
+
+
+def test_manual_refresh_does_not_duplicate_a_ticket_already_leased():
+    db = FakeDb(ticket={
+        'incident_number': 'INC123',
+        'sys_id': 'a' * 32,
+        'assignment_group': 'Service Desk',
+    }, claim_result=0)
+    enricher = worker(
+        FakeSettings(**{'history_rpa.enabled': True}), db=db)
+
+    try:
+        enricher.run_ticket('INC123')
+    except Exception as exc:
+        assert 'already being processed' in str(exc)
+    else:
+        raise AssertionError('an active worker lease must prevent duplicate RPA')
