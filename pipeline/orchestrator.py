@@ -79,7 +79,8 @@ class Orchestrator:
                     baselines, system_accounts) -> Dict[str, Any]:
         number = ticket['incident_number']
 
-        history = self.ctx.incidents.get_history(ticket['sys_id'])
+        from pipeline.history import load_history
+        history = load_history(self.db, number)
         sla_summary = self.ctx.sla.summarise(self.ctx.sla.get_for_task(number))
 
         change_record = self._dependency_record('change', ticket.get('rfc'))
@@ -291,9 +292,10 @@ class Orchestrator:
             'SELECT sys_id, caller_name FROM watched_ticket WHERE incident_number = %s',
             (number,))
         if ticket:
+            from pipeline.history import load_history
             from pipeline.signals import build_timeline
             try:
-                history = self.ctx.incidents.get_history(ticket['sys_id'])
+                history = load_history(self.db, number)
                 signals['_timeline'] = build_timeline(
                     history, ticket.get('caller_name') or '', self.settings.system_accounts)
             except Exception:

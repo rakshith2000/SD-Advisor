@@ -947,12 +947,13 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
 
         timeline: List[Dict[str, Any]] = []
         try:
+            from pipeline.history import load_history
             from pipeline.signals import build_timeline
-            history = ctx.incidents.get_history(ticket.get('sys_id', ''))
+            history = load_history(ctx.db, number)
             timeline = build_timeline(history, ticket.get('caller_name') or '',
                                       ctx.settings.system_accounts)
         except Exception:
-            log.debug('Could not load live history for %s', number)
+            log.exception('Could not load local history for %s', number)
 
         image_attachments = []
         image_attachments_error = False

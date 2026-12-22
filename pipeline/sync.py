@@ -48,6 +48,8 @@ def _hash_content(ticket: Dict[str, Any]) -> str:
         'group': ticket.get('assignment_group'),
         'agent': ticket.get('assigned_to'),
         'priority': ticket.get('priority'),
+        'comments': ticket.get('comments'),
+        'work_notes': ticket.get('work_notes'),
     }, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
@@ -192,6 +194,9 @@ class TicketSync:
                 update_columns=[c for c in record if c not in ('incident_number', 'first_seen_at')],
             )
 
+            if existing.get(record['incident_number']) != record['content_hash']:
+                self._sync_history(record)
+
         return changed
 
     def _retire_closed(self, rows: List[Dict[str, Any]], full: bool,
@@ -301,7 +306,41 @@ class TicketSync:
     def _retire(self, number: str, now: datetime.datetime, reason: str) -> None:
         self.db.update('watched_ticket', {'active': 0, 'last_synced_at': now},
                        conditions=[{'col': 'incident_number', 'op': 'eq', 'val': number}])
+        try:
+            from pipeline.history import delete_history
+            deleted = delete_history(self.db, number)
+            if deleted:
+                log.info('Deleted %d local history event(s) for retired ticket %s', deleted, number)
+        except Exception:
+            log.exception('Could not delete local history for retired ticket %s', number)
         log.info('Retired %s from the board: %s', number, reason)
+
+    def _sync_history(self, record: Dict[str, Any]) -> None:
+        """Incrementally cache history for a changed ticket.
+
+        History fetch failures are isolated: a stale history cache must not
+        fail the ticket snapshot sync or block the remaining tickets.
+        """
+        number = record.get('incident_number')
+        sys_id = record.get('sys_id')
+        if not number or not sys_id:
+            return
+
+        try:
+            from pipeline.history import (HISTORY_OVERLAP_SECONDS,
+                                           latest_history_time, upsert_history)
+
+            latest = latest_history_time(self.db, number)
+            since = None
+            if latest:
+                since = latest - datetime.timedelta(seconds=HISTORY_OVERLAP_SECONDS)
+
+            events = self.reader.get_history(sys_id, since=since)
+            written = upsert_history(self.db, number, events)
+            if written:
+                log.info('Cached %d history event(s) for %s', written, number)
+        except Exception:
+            log.exception('Could not cache history for %s', number)
 
     # -- selection for analysis -------------------------------------------
 

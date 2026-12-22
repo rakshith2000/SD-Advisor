@@ -64,6 +64,26 @@ CREATE TABLE IF NOT EXISTS watched_ticket (
 -- ---------------------------------------------------------------------------
 -- Deterministic signals. Append-only so trends are queryable in Grafana.
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Local incident history. Populated incrementally during ticket sync and
+-- deleted when a ticket retires from the board.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ticket_history (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT,
+    incident_number     VARCHAR(50)  NOT NULL,
+    event_hash          CHAR(64)     NOT NULL,
+    update_time         DATETIME     NULL,
+    user_name           VARCHAR(150) NULL,
+    field               VARCHAR(150) NULL,
+    old_value           TEXT         NULL,
+    new_value           TEXT         NULL,
+    synced_at           DATETIME     NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_ticket_history_event (incident_number, event_hash),
+    KEY idx_ticket_history_time (incident_number, update_time)
+) ENGINE=InnoDB;
+
+
 CREATE TABLE IF NOT EXISTS ticket_signal (
     id                          BIGINT       NOT NULL AUTO_INCREMENT,
     incident_number             VARCHAR(50)  NOT NULL,

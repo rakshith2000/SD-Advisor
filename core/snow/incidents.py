@@ -167,15 +167,20 @@ class IncidentReader:
 
     # -- history -----------------------------------------------------------
 
-    def get_history(self, sys_id: str) -> List[Dict[str, Any]]:
+    def get_history(self, sys_id: str,
+                    since: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
         """Field-level audit trail, deduped and sorted oldest first.
 
-        ServiceNow emits duplicate history lines when several fields change in
-        one update; the fingerprint drops exact repeats without losing genuine
-        repeated transitions (those differ by update_time).
+        When `since` is supplied, ServiceNow returns only history at or after
+        that overlap boundary. This makes repeat syncs incremental after the
+        initial full cache build.
         """
+        query = f'set.id={sys_id}'
+        if since:
+            query += f'^update_time>=%s' % query_ts(since)
+
         rows = self.client.get_all('sys_history_line', {
-            'sysparm_query': f'set.id={sys_id}',
+            'sysparm_query': query,
             'sysparm_display_value': DISPLAY_AND_VALUE,
         })
 
