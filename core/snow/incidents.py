@@ -181,6 +181,7 @@ class IncidentReader:
 
         rows = self.client.get_all('sys_history_line', {
             'sysparm_query': query,
+            'sysparm_fields': 'user_name,update_time,field,new,old',
             'sysparm_display_value': DISPLAY_AND_VALUE,
         })
 

@@ -159,11 +159,14 @@ class TestFlattenIncident:
 class FakeClient:
     def __init__(self, rows):
         self.rows = rows
+        self.calls = []
 
     def get(self, table, params):
+        self.calls.append((table, dict(params)))
         return list(self.rows)
 
     def get_all(self, table, params, max_records=None):
+        self.calls.append((table, dict(params)))
         return list(self.rows)
 
 
@@ -189,6 +192,25 @@ class TestHistory:
                 'field': plain('state'), 'new': plain('2'), 'old': plain('1')}
         reader = IncidentReader(FakeClient([line, dict(line)]), [])
         assert len(reader.get_history('abc')) == 1
+
+    def test_history_fetch_projects_only_required_fields(self):
+        client = FakeClient([])
+        reader = IncidentReader(client, [])
+        reader.get_history('abc')
+
+        table, params = client.calls[-1]
+        assert table == 'sys_history_line'
+        assert params['sysparm_fields'] == 'user_name,update_time,field,new,old'
+
+    def test_history_fetch_can_add_an_incremental_since_filter(self):
+        client = FakeClient([])
+        reader = IncidentReader(client, [])
+        since = datetime.datetime(2026, 10, 1, 12, 0, 0)
+        reader.get_history('abc', since=since)
+
+        table, params = client.calls[-1]
+        assert table == 'sys_history_line'
+        assert params['sysparm_query'].startswith('set.id=abc^update_time>=')
 
 
 class TestRelatedRecords:

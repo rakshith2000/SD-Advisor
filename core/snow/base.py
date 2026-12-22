@@ -59,7 +59,7 @@ class ServiceNowClient:
     def __init__(self, settings, vault):
         url = str(settings.require('servicenow.url')).rstrip('/')
         self.base_url = url
-        self.timeout = int(settings.get('servicenow.timeout_seconds', 60))
+        self.timeout = int(settings.get('servicenow.timeout_seconds', 120))
         self.page_size = int(settings.get('servicenow.page_size', 200))
         self.verify_tls = bool(settings.get('servicenow.verify_tls', True))
         # Backstop against a runaway pagination loop, not a tuning knob.

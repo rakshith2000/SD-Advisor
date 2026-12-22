@@ -51,7 +51,7 @@
     "servicenow": {
         "url": "https://kohler.service-now.com",
         "verify_tls": true,
-        "timeout_seconds": 60,
+        "timeout_seconds": 120,
         "page_size": 200,
         "max_retries": 3,
         "_comment_groups": "Every queue this deployment covers - add as many as needed. Names must match sys_user_group.name exactly; `python run.py doctor` reports a near miss, which otherwise narrows every query to nothing and presents as a quiet empty board rather than an error.",
