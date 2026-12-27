@@ -97,8 +97,10 @@ def db():
 
 
 @pytest.fixture
-def settings(db):
-    s = Settings(json.loads(json.dumps(FILE_CONFIG)), Path('conf.json'))
+def settings(db, tmp_path):
+    config_path = tmp_path / 'conf.json'
+    config_path.write_text(json.dumps(FILE_CONFIG), encoding='utf-8')
+    s = Settings(json.loads(json.dumps(FILE_CONFIG)), config_path)
     s.attach_overlay(SettingsOverlay(db, allowed=admin_settings.editable_keys()))
     return s
 
@@ -342,6 +344,8 @@ class TestApplyForm:
             settings, {'thresholds.aged_after_days': '9'}, 'review', 'root')
         assert result['changed'] == ['thresholds.aged_after_days']
         assert settings.get('thresholds.aged_after_days') == 9
+        assert settings.file_value('thresholds.aged_after_days') == 9
+        assert settings.overlay.current() == {}
 
     def test_a_value_matching_the_file_stores_nothing(self, settings):
         """Otherwise every save writes a row for every field, and
@@ -437,6 +441,20 @@ class TestRowsForThePage:
         assert [s.key for s in admin_settings.restart_pending(settings)] == [
             'scheduler.stream_interval_minutes']
 
+    def test_restart_pending_remains_after_restart_setting_is_written_to_file(
+            self, settings):
+        settings.remember_startup_values(
+            ['scheduler.stream_interval_minutes'])
+        admin_settings.apply_form(
+            settings, {'scheduler.stream_interval_minutes': '5'},
+            'schedule', 'root')
+        assert [spec.key for spec in admin_settings.restart_pending(settings)] == [
+            'scheduler.stream_interval_minutes']
+        admin_settings.apply_form(
+            settings, {'scheduler.stream_interval_minutes': '10'},
+            'schedule', 'root')
+        assert admin_settings.restart_pending(settings) == []
+
     def test_the_export_carries_the_overrides(self, settings):
         settings.overlay.set('thresholds.aged_after_days', 9, 'root')
         exported = json.loads(admin_settings.export_json(settings))
@@ -453,6 +471,31 @@ class TestRowsForThePage:
         the file-value column on the page show the override."""
         settings.overlay.set('thresholds.aged_after_days', 9, 'root')
         assert settings.as_dict()['thresholds']['aged_after_days'] == 5
+
+    def test_save_updates_only_managed_values_in_the_active_file(self, settings):
+        admin_settings.apply_form(
+            settings, {'thresholds.aged_after_days': '9'}, 'review', 'root')
+        saved = json.loads(settings.path.read_text(encoding='utf-8'))
+        assert saved['thresholds']['aged_after_days'] == 9
+        assert saved['vault']['url'] == FILE_CONFIG['vault']['url']
+        assert saved['database']['host'] == FILE_CONFIG['database']['host']
+
+    def test_saving_an_unchanged_legacy_override_migrates_it_into_the_file(
+            self, settings):
+        settings.overlay.set('thresholds.aged_after_days', 9, 'root')
+        result = admin_settings.apply_form(
+            settings, {'thresholds.aged_after_days': '9'}, 'review', 'root')
+        assert result['changed'] == ['thresholds.aged_after_days']
+        assert settings.file_value('thresholds.aged_after_days') == 9
+        assert settings.overlay.current() == {}
+
+    def test_back_to_file_clears_legacy_override_without_rewriting_value(self, settings):
+        settings.overlay.set('thresholds.aged_after_days', 9, 'root')
+        result = admin_settings.apply_form(
+            settings, {'thresholds.aged_after_days': '5'}, 'review', 'root')
+        assert result['cleared'] == ['thresholds.aged_after_days']
+        assert settings.overlay.current() == {}
+        assert settings.file_value('thresholds.aged_after_days') == 5
 
 
 class TestTheSectionCards:

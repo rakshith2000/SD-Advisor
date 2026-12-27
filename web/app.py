@@ -22,6 +22,7 @@ from jinja2 import pass_context
 from markupsafe import Markup, escape
 
 from core import admin_settings
+from core.config import ConfigError
 from core.admin_settings import SECTIONS, SettingError
 from core.context import get_context
 from core.logging_setup import get_logger
@@ -1439,27 +1440,40 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
     # -----------------------------------------------------------------
 
     @app.get('/settings/weights', response_class=HTMLResponse)
-    def weights_form(request: Request, saved: int = 0,
+    def weights_form(request: Request, saved: int = 0, error: str = '',
                      user: Dict[str, Any] = Depends(require_admin)):
         rows = ctx.db.retrieve('attention_weightage', order_by='weightage DESC')
+        configured = ctx.settings.get('attention_weights', {}) or {}
+        for row in rows:
+            value = configured.get(row['component']) if isinstance(configured, dict) else None
+            if isinstance(value, dict):
+                row['weightage'] = value.get('weightage', row['weightage'])
+                row['enabled'] = value.get('enabled', row['enabled'])
         total = sum(int(r['weightage']) for r in rows if r['enabled'])
         return render(request, 'weights.html', rows=rows, total=total,
-                      defaults=DEFAULT_WEIGHTS, saved=bool(saved))
+                      defaults=DEFAULT_WEIGHTS, saved=bool(saved), error=error)
 
     @app.post('/settings/weights')
     async def weights_save(request: Request, user: Dict[str, Any] = Depends(require_admin)):
         form = await request.form()
+        configured = {}
         for component in DEFAULT_WEIGHTS:
-            if component not in form:
-                continue
             try:
-                value = max(0, min(100, int(form[component])))
+                value = max(0, min(100, int(form.get(component))))
             except (TypeError, ValueError):
-                continue
-            ctx.db.update('attention_weightage',
-                          {'weightage': value,
-                           'enabled': 1 if form.get(f'{component}_enabled') else 0},
-                          conditions=[{'col': 'component', 'op': 'eq', 'val': component}])
+                return RedirectResponse(
+                    f'/settings/weights?error={quote("Invalid weight for " + component)}',
+                    status_code=303)
+            configured[component] = {
+                'weightage': value,
+                'enabled': bool(form.get(f'{component}_enabled')),
+            }
+
+        try:
+            ctx.settings.update_file_values({'attention_weights': configured})
+        except ConfigError as exc:
+            return RedirectResponse(
+                f'/settings/weights?error={quote(str(exc))}', status_code=303)
 
         log.info('%s updated attention weights', user['username'])
         return RedirectResponse('/settings/weights?saved=1', status_code=303)
@@ -1467,11 +1481,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
     # -----------------------------------------------------------------
     # admin settings
     #
-    # Changes are stored as overrides in runtime_setting, not written back
-    # into conf.json. See core/settings_store.py for why; the short version
-    # is that the file is what the service needs in order to start, and a web
-    # process that can corrupt it can stop the service starting - with no UI
-    # left to fix it from.
+    # Allow-listed application settings are written to the active config file.
     # -----------------------------------------------------------------
 
     @app.get('/admin/settings', response_class=HTMLResponse)
@@ -1559,12 +1569,12 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         Vault - so this carries none.
         """
         exported = json.loads(admin_settings.export_json(ctx.settings))
+        group_delivery = exported.setdefault('mail', {}).setdefault('group_delivery', {})
         try:
             delivery_overrides = ctx.db.retrieve('assignment_group_delivery')
         except Exception:
-            log.exception('Could not include group mail overrides in config export')
+            log.exception('Could not include legacy group mail settings in config export')
             delivery_overrides = []
-        group_delivery = exported.setdefault('mail', {}).setdefault('group_delivery', {})
         for row in delivery_overrides:
             selected = row.get('lead_usernames') or []
             if isinstance(selected, (str, bytes)):
@@ -1591,7 +1601,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         try:
             overrides = ctx.db.retrieve('assignment_group_delivery')
         except Exception:
-            log.exception('Could not load assignment-group mail settings')
+            log.exception('Could not load legacy assignment-group mail settings')
             overrides = []
             error = error or 'Mail-routing table unavailable. Apply migration 013.'
         override_by_group = {row['assignment_group']: row for row in overrides}
@@ -1675,17 +1685,33 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                     f'/admin/group-delivery?error={quote("Selected ServiceNow user is inactive or unknown: " + missing[0])}',
                     status_code=303)
 
-            pending.append((group, json.dumps(selected), ';'.join(addresses),
-                            user['username'], utc_now()))
+            pending.append((group, selected, ';'.join(addresses)))
 
-        if pending:
-            ctx.db.execute_many(
-                'INSERT INTO assignment_group_delivery '
-                '(assignment_group, lead_usernames, cognizant_emails, updated_by, updated_at) '
-                'VALUES (%s, %s, %s, %s, %s) '
-                'ON DUPLICATE KEY UPDATE lead_usernames=VALUES(lead_usernames), '
-                'cognizant_emails=VALUES(cognizant_emails), updated_by=VALUES(updated_by), '
-                'updated_at=VALUES(updated_at)', pending)
+        group_delivery = ctx.settings.get('mail.group_delivery', {}) or {}
+        if not isinstance(group_delivery, dict):
+            group_delivery = {}
+        for group, selected, addresses in pending:
+            group_delivery[group] = {
+                'selected_leads': selected,
+                'cognizant_emails': addresses,
+            }
+        try:
+            ctx.settings.update_file_values({'mail.group_delivery': group_delivery})
+        except ConfigError as exc:
+            return RedirectResponse(
+                f'/admin/group-delivery?error={quote(str(exc))}', status_code=303)
+        try:
+            for group, _selected, _addresses in pending:
+                ctx.db.delete('assignment_group_delivery', [
+                    {'col': 'assignment_group', 'op': 'eq', 'val': group},
+                ])
+        except Exception:
+            log.exception('Config was saved but legacy group mail overrides remain')
+            return RedirectResponse(
+                '/admin/group-delivery?error=' + quote(
+                    'Config file was saved, but an old database routing override '
+                    'could not be removed. Retry saving these settings.'),
+                status_code=303)
 
         log.warning('%s updated assignment-group mail recipients for %d group(s)',
                     user['username'], len(pending))
@@ -1700,9 +1726,18 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         group = str(form.get('reset_group', '')).strip()
         if group not in ctx.assignment_groups_in_scope():
             raise HTTPException(status_code=400, detail='Unknown assignment group')
+        group_delivery = ctx.settings.get('mail.group_delivery', {}) or {}
+        if not isinstance(group_delivery, dict):
+            group_delivery = {}
+        group_delivery.pop(group, None)
         ctx.db.delete('assignment_group_delivery', [
             {'col': 'assignment_group', 'op': 'eq', 'val': group},
         ])
+        try:
+            ctx.settings.update_file_values({'mail.group_delivery': group_delivery})
+        except ConfigError as exc:
+            return RedirectResponse(
+                f'/admin/group-delivery?error={quote(str(exc))}', status_code=303)
         log.warning('%s reset mail routing for %s to conf.json defaults',
                     user['username'], group)
         return RedirectResponse(

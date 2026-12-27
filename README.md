@@ -82,9 +82,9 @@ and never will be. That is why the hourly job runs a full pass.
 ### The attention score
 
 Weighted 0–100 composite, weights editable at `/settings/weights` and stored in
-`attention_weightage`. If enabled weights don't total 100 the scorer reverts to
-defaults rather than producing a distorted ranking. Every point is attributable —
-the ticket page shows the per-component breakdown.
+the active config file under `attention_weights`. If enabled weights don't total
+100 the scorer reverts to defaults rather than producing a distorted ranking.
+Every point is attributable — the ticket page shows the per-component breakdown.
 
 | Component | Key | Default |
 |---|---|---|
@@ -159,10 +159,11 @@ sudo systemctl restart aged-ticket-advisor
 ```
 
 Set `mail.group_delivery` defaults in `config/conf.json`, or configure each
-queue under **Admin → Mail routing**. Admin-page saves are stored in MySQL and
-override that queue's file defaults; each row can be reset to its `conf.json`
-defaults. The daily digest is lead-only by default. `run.py digest --include-agents`
-is the explicit opt-in for additional per-agent digests.
+queue under **Admin → Mail routing**. Admin-page saves are written to the active
+config file; legacy MySQL overrides are cleared when those settings are saved.
+Each row can be reset to its file defaults. The daily digest is lead-only by
+default. `run.py digest --include-agents` is the explicit opt-in for additional
+per-agent digests.
 
 ### Vault secrets
 

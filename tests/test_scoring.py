@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.redaction import Redactor
 from pipeline.retrieval import scope_key
 from pipeline.scoring import (DEFAULT_WEIGHTS, compute_attention_score,
-                              top_reasons)
+                              load_weights, top_reasons)
 
 THRESHOLDS = {'aged_after_days': 5, 'prolonged_inactivity_days': 4,
               'inactivity_days': 2, 'sla_risk_pct': 75}
@@ -129,6 +129,48 @@ class TestAttribution:
         assert reasons
         assert len(reasons) <= 3
         assert 'reassignment_activity' not in ' '.join(reasons)   # zero contributors are excluded
+
+
+class TestConfiguredWeights:
+    class NoDb:
+        def retrieve(self, *args, **kwargs):
+            raise AssertionError('config weights should take precedence')
+
+    class Settings:
+        def __init__(self, weights):
+            self.weights = weights
+
+        def get(self, key, default=None):
+            return self.weights if key == 'attention_weights' else default
+
+    def test_config_weights_take_precedence_over_database(self):
+        configured = {
+            name: {'weightage': weight, 'enabled': True}
+            for name, weight in DEFAULT_WEIGHTS.items()
+        }
+        configured['sla_risk']['weightage'] = 30
+        configured['inactivity_duration']['weightage'] = 20
+        assert load_weights(self.NoDb(), self.Settings(configured)) == {
+            **DEFAULT_WEIGHTS, 'sla_risk': 30, 'inactivity_duration': 20}
+
+    def test_disabled_components_are_excluded_when_enabled_weights_sum_to_100(self):
+        configured = {
+            name: {'weightage': weight, 'enabled': True}
+            for name, weight in DEFAULT_WEIGHTS.items()
+        }
+        configured['inactivity_duration']['enabled'] = False
+        configured['duration_overrun']['weightage'] = 35
+        weights = load_weights(self.NoDb(), self.Settings(configured))
+        assert 'inactivity_duration' not in weights
+        assert sum(weights.values()) == 100
+
+    def test_invalid_config_weight_total_uses_defaults(self):
+        configured = {
+            name: {'weightage': weight, 'enabled': True}
+            for name, weight in DEFAULT_WEIGHTS.items()
+        }
+        configured['sla_risk']['weightage'] = 31
+        assert load_weights(self.NoDb(), self.Settings(configured)) == DEFAULT_WEIGHTS
 
 
 class TestBlockedStale:

@@ -17,6 +17,10 @@
 <div class="banner good"><div>Weights saved. They apply from the next signal refresh.</div></div>
 {% endif %}
 
+{% if error %}
+<div class="banner"><div><strong>{{ error }}</strong></div></div>
+{% endif %}
+
 {% if total != 100 %}
 <div class="banner">
   <div>

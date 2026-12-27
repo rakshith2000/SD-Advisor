@@ -1,26 +1,25 @@
-"""Settings an administrator can change at runtime.
+"""Legacy database-backed settings overrides.
 
-Layered over config/conf.json rather than replacing it:
+Older installations stored administrator changes here, layered over
+config/conf.json:
 
     Settings.get('thresholds.aged_after_days')
         -> runtime_setting override, if one exists and the key is allowed
         -> the value in conf.json
         -> the caller's default
 
-The file remains the bootstrap. It carries the Vault address, the database
-host and the OIDC registration - everything that has to be correct before the
-service can tell anybody that something is not. Those keys are not overridable
-and never will be: an override lives in the database, and reaching the
-database is the thing they configure.
+New administrator changes are written to config/conf.json. These database
+overrides remain readable for compatibility and are removed as an
+administrator saves or resets the corresponding setting. Connection and
+credential settings remain outside the editable allow-list.
 
 Three properties this has to hold.
 
 **Reads must be free.** Settings.get() is called on every request and for
 every ticket scored. A database round trip per call would put the config
 table in the hot path of the whole service. Values are cached in process and
-refreshed on a timer; a write through this class refreshes immediately, so
-the only staleness is between processes - the web app seeing a change made by
-a CLI run - and that resolves within CACHE_TTL_SECONDS.
+refreshed on a timer; the only staleness is between processes and that
+resolves within CACHE_TTL_SECONDS.
 
 **A broken override must not break the service.** If the table is missing -
 migration 007 not yet applied - or the database is briefly unreachable, the
@@ -170,7 +169,7 @@ class SettingsOverlay:
         log.warning('Setting %s changed by %s: %r -> %r',
                     key, changed_by, previous, value)
 
-    def clear(self, key: str, changed_by: str) -> bool:
+    def clear(self, key: str, changed_by: str, audit: bool = True) -> bool:
         """Drop an override so the conf.json value applies again."""
         if key not in self.current():
             return False
@@ -178,14 +177,28 @@ class SettingsOverlay:
         previous = self.current().get(key)
         now = self._clock()
 
-        self.db.delete('runtime_setting',
-                       conditions=[{'col': 'setting_key', 'op': 'eq', 'val': key}])
-        self._audit(key, previous, None, changed_by, now)
+        try:
+            self.db.delete(
+                'runtime_setting',
+                conditions=[{'col': 'setting_key', 'op': 'eq', 'val': key}])
+        except Exception as exc:
+            log.exception('Could not remove the legacy override for %s', key)
+            raise SettingsOverlayError(
+                f'Could not remove the previous database override for {key}.'
+            ) from exc
+
+        if audit:
+            self._audit(key, previous, None, changed_by, now)
         self.invalidate()
 
         log.warning('Override for %s removed by %s (was %r) - the conf.json '
                     'value now applies', key, changed_by, previous)
         return True
+
+    def record_change(self, key: str, old: Any, new: Any,
+                      changed_by: str) -> None:
+        """Record a setting change that was persisted directly to conf.json."""
+        self._audit(key, old, new, changed_by, self._clock())
 
     def _audit(self, key: str, old: Any, new: Any,
                changed_by: str, when: datetime.datetime) -> None:

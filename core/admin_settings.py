@@ -26,6 +26,9 @@ an afternoon on why nothing happened.
 import json
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from core.config import ConfigError
+from core.settings_store import SettingsOverlayError
+
 # applies
 LIVE = 'live'
 RESTART = 'restart'
@@ -339,6 +342,12 @@ def restart_pending(settings) -> List[Spec]:
     the one it started with.
     """
     overlay = getattr(settings, 'overlay', None)
+    startup_values = getattr(settings, '_startup_values', None)
+    if startup_values is not None:
+        return [spec for spec in SPECS
+                if spec.applies == RESTART
+                and spec.key in startup_values
+                and not _same(settings.get(spec.key), startup_values[spec.key])]
     if overlay is None:
         return []
     active = overlay.current()
@@ -370,7 +379,7 @@ def rows_for(settings, section: str) -> List[Dict[str, Any]]:
 
 def apply_form(settings, form: Dict[str, Any], section: str,
                changed_by: str) -> Dict[str, Any]:
-    """Validate and store one section's worth of changes.
+    """Validate and persist one section's worth of changes.
 
     Every value is parsed before any value is written. A form with one bad
     field changes nothing - a partial save would leave the administrator
@@ -399,21 +408,41 @@ def apply_form(settings, form: Dict[str, Any], section: str,
 
     active = overlay.current()
     changed, cleared = [], []
+    updates: Dict[str, Any] = {}
+    previous_values: Dict[str, Any] = {}
 
     for key, value in parsed.items():
         file_value = settings.file_value(key)
-        if key in active and active[key] == value:
-            continue
-        if key not in active and _same(file_value, value):
-            continue
-
-        # Back to what the file says: drop the override rather than storing a
-        # duplicate of it. Keeps "overridden" meaning "differs from the file".
         if _same(file_value, value):
-            overlay.clear(key, changed_by)
+            if key not in active:
+                continue
+            try:
+                overlay.clear(key, changed_by)
+            except SettingsOverlayError as exc:
+                raise SettingError(str(exc)) from exc
             cleared.append(key)
         else:
-            overlay.set(key, value, changed_by)
+            updates[key] = value
+            previous_values[key] = active.get(key, file_value)
+
+    if updates:
+        try:
+            settings.update_file_values(updates)
+        except ConfigError as exc:
+            raise SettingError(str(exc)) from exc
+
+        for key, value in updates.items():
+            previous = previous_values[key]
+            if key in active:
+                try:
+                    overlay.clear(key, changed_by, audit=False)
+                except SettingsOverlayError as exc:
+                    raise SettingError(
+                        f'{exc} The new value was saved to {settings.path}, but '
+                        'the running service may continue using the old override. '
+                        'Retry saving this setting.'
+                    ) from exc
+            overlay.record_change(key, previous, value, changed_by)
             changed.append(key)
 
     return {'changed': changed, 'cleared': cleared,

@@ -12,7 +12,7 @@ start and serve the board if Azure OpenAI is unreachable.
 import threading
 from typing import Any, Dict, List, Optional
 
-from core.admin_settings import editable_keys
+from core.admin_settings import SPECS, editable_keys, RESTART
 from core.config import Settings, load_settings, normalise_thresholds
 from core.db import Database, build_audit_database, build_database
 from core.logging_setup import get_logger, setup_logging
@@ -48,7 +48,7 @@ class AppContext:
         self.db: Database = build_database(settings, self.vault)
         self.audit_db: Optional[Database] = build_audit_database(settings, self.vault)
 
-        # Administrator-changed settings, layered over conf.json. Attached
+        # Legacy administrator overrides, layered over conf.json. Attached
         # here and not earlier for a reason that is also the reason the
         # database keys are not overridable: this needs a database, and the
         # settings that describe the database have already been read from the
@@ -59,6 +59,8 @@ class AppContext:
         # the end of the method.
         self.setting_overlay = SettingsOverlay(self.db, allowed=editable_keys())
         settings.attach_overlay(self.setting_overlay)
+        settings.remember_startup_values(
+            [spec.key for spec in SPECS if spec.applies == RESTART])
 
         self.snow = ServiceNowClient(settings, self.vault)
         self.incidents = IncidentReader(self.snow, settings.assignment_groups)
@@ -159,7 +161,7 @@ class AppContext:
         return normalise_thresholds(self.settings.get('thresholds', {}))
 
     def weights(self) -> Dict[str, int]:
-        return load_weights(self.db)
+        return load_weights(self.db, self.settings)
 
     def close(self) -> None:
         try:

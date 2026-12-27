@@ -6,6 +6,8 @@ at runtime, so nothing sensitive is ever committed or sitting in the repo.
 
 import json
 import os
+import stat
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -66,10 +68,9 @@ class Settings:
 
     Two layers, in order:
 
-      1. A database overlay, if one has been attached - the operational keys
-         an administrator can change from the settings page. See
-         core.settings_store for why those live in a table rather than being
-         written back into this file.
+      1. A legacy database overlay, if one has been attached. Existing
+         overrides remain active until an administrator saves or resets that
+         setting, at which point the file becomes authoritative for it.
       2. config/conf.json, which is the bootstrap: the Vault address, the
          database host, the OIDC registration. Everything that has to be
          correct before the service can report that anything is wrong.
@@ -84,9 +85,17 @@ class Settings:
         self.path = path
         self.root = PROJECT_ROOT
         self._overlay = None
+        self._file_lock = threading.Lock()
+        self._startup_values = None
 
     def attach_overlay(self, overlay) -> None:
         self._overlay = overlay
+
+    def remember_startup_values(self, dotted_keys: List[str]) -> None:
+        """Snapshot effective values that are only consumed during startup."""
+        self._startup_values = {
+            key: self.get(key) for key in dotted_keys
+        }
 
     @property
     def overlay(self):
@@ -156,6 +165,61 @@ class Settings:
     def as_dict(self) -> Dict[str, Any]:
         """The file contents, verbatim. Overrides are not folded in."""
         return json.loads(json.dumps(self._raw))
+
+    def update_file_values(self, values: Dict[str, Any]) -> None:
+        """Atomically update dotted keys in the active config file."""
+        with self._file_lock:
+            try:
+                path = self.path.resolve(strict=True)
+                with path.open('r', encoding='utf-8') as handle:
+                    updated = json.load(handle)
+            except (OSError, ValueError) as exc:
+                raise ConfigError(
+                    f'Could not read the active configuration file {self.path}: {exc}'
+                ) from exc
+            if not isinstance(updated, dict):
+                raise ConfigError(
+                    f'Active configuration file {self.path} must contain a JSON object.')
+
+            for dotted, value in values.items():
+                parts = dotted.split('.')
+                node = updated
+                for part in parts[:-1]:
+                    child = node.get(part)
+                    if not isinstance(child, dict):
+                        child = {}
+                        node[part] = child
+                    node = child
+                node[parts[-1]] = value
+
+            temporary_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                        mode='w', encoding='utf-8', newline='\n',
+                        dir=str(path.parent),
+                        prefix=f'.{path.name}.', suffix='.tmp',
+                        delete=False) as handle:
+                    temporary_path = Path(handle.name)
+                    json.dump(updated, handle, indent=4, ensure_ascii=False)
+                    handle.write('\n')
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if os.name != 'nt':
+                    os.chmod(temporary_path, stat.S_IMODE(path.stat().st_mode))
+                os.replace(str(temporary_path), str(path))
+            except OSError as exc:
+                raise ConfigError(
+                    f'Could not write the active configuration file {self.path}: {exc}'
+                ) from exc
+            finally:
+                if temporary_path is not None and temporary_path.exists():
+                    try:
+                        temporary_path.unlink()
+                    except OSError:
+                        log.warning('Could not remove temporary config file %s',
+                                    temporary_path, exc_info=True)
+
+            self._raw = updated
 
     def effective_dict(self) -> Dict[str, Any]:
         """The file with every active override applied.

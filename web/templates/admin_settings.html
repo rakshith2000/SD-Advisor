@@ -6,15 +6,14 @@
 <div class="page-head">
   <h1>Settings</h1>
   <p>
-    Operational configuration, changed here instead of over SSH. Saved to the
-    database as an override on <code>{{ config_path }}</code> &mdash; the file
-    itself is never rewritten, so a mistake here can always be undone and can
-    never stop the service starting.
+    Operational configuration, changed here instead of over SSH. Saved directly
+    to <code>{{ config_path }}</code>. Connection and credential settings are
+    not editable here.
   </p>
 </div>
 
 {% if error %}
-<div class="banner"><div><strong>{{ error }}</strong> Nothing was changed.</div></div>
+<div class="banner"><div><strong>{{ error }}</strong></div></div>
 {% endif %}
 {% if saved %}
 <div class="banner good"><div><strong>{{ saved }}</strong></div></div>
@@ -71,9 +70,9 @@
     <h3>Attention weights</h3>
     <p>
       How much each signal contributes to the score that ranks the board.
-      Stored per deployment, not in conf.json.
+      Saved to the active config file.
     </p>
-    <span class="settings-card-meta">8 components</span>
+    <span class="settings-card-meta">7 components</span>
   </a>
 
   <a href="/admin/users" class="settings-card">
@@ -97,8 +96,7 @@
     <span class="settings-card-icon" aria-hidden="true">⤓</span>
     <h3>Download conf.json</h3>
     <p>
-      The file as the service is actually running it, overrides folded in.
-      For the deployment that keeps it under source control.
+      Download the effective configuration for backup or source control.
     </p>
     <span class="settings-card-meta">Carries no secrets &mdash; those are in Vault</span>
   </a>
@@ -171,9 +169,7 @@
           {% endif %}
 
           {#
-            Shown only where the database and the file disagree, which is the
-            one place somebody reading conf.json over SSH would otherwise
-            draw the wrong conclusion.
+            Shown for any legacy database override until it is saved or reset.
 
             Keyed on the setting, not on loop.index - the reset forms below
             are emitted only for overridden rows, so positional ids would
@@ -181,7 +177,7 @@
           #}
           {% if row.differs_from_file %}
           <div class="setting-file">
-            <span>conf.json says <code>{{ spec.display(row.file_value) or '(not set)' }}</code></span>
+            <span>File value: <code>{{ spec.display(row.file_value) or '(not set)' }}</code></span>
             <button type="submit" class="linkish"
                     form="reset-{{ spec.key|replace('.', '-') }}">Reset to the file value</button>
           </div>

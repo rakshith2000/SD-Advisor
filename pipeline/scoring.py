@@ -4,10 +4,9 @@ Deliberately deterministic and fully decomposed: every point is attributable
 to a named component, so a lead asking why an incident is ranked highest
 receives an arithmetic answer rather than a model's opinion.
 
-Weights live in attention_weightage and are editable from the UI. The
-"revert to defaults if the weights do not sum to 100" guard is borrowed from
-the existing audit tool: it is a sound safeguard and prevents an incomplete edit
-silently distorting every score.
+Weights are stored in config and editable from the UI. The
+"revert to defaults if the weights do not sum to 100" guard prevents an
+incomplete edit silently distorting every score.
 """
 
 import copy
@@ -29,9 +28,35 @@ DEFAULT_WEIGHTS: Dict[str, int] = {
 }
 
 
-def load_weights(db) -> Dict[str, int]:
-    """Read tunable weights, falling back to defaults when they are unusable."""
+def load_weights(db, settings=None) -> Dict[str, int]:
+    """Read config weights, using the legacy database table during migration."""
     weights = copy.deepcopy(DEFAULT_WEIGHTS)
+
+    configured_settings = settings.get('attention_weights', {}) if settings else {}
+    if isinstance(configured_settings, dict) and configured_settings:
+        configured_weights = {}
+        try:
+            for component, default in DEFAULT_WEIGHTS.items():
+                entry = configured_settings.get(component, default)
+                if isinstance(entry, dict):
+                    if not entry.get('enabled', True):
+                        continue
+                    entry = entry.get('weightage', default)
+                value = int(entry)
+                if value < 0 or value > 100:
+                    raise ValueError(f'{component} is outside the 0-100 range')
+                configured_weights[component] = value
+        except (TypeError, ValueError) as exc:
+            log.warning('Configured attention weights are invalid (%s); using defaults',
+                        exc)
+            return weights
+
+        total = sum(configured_weights.values())
+        if total != 100:
+            log.warning('Configured attention weights sum to %s, not 100 - '
+                        'reverting to defaults', total)
+            return weights
+        return configured_weights
 
     try:
         rows = db.retrieve('attention_weightage', conditions=[

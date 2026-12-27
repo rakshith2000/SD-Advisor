@@ -702,7 +702,7 @@ g.table(['Object', 'Purpose'], [
     ['recommendation', 'LLM output, keyed on an input hash so unchanged tickets are not re-analysed'],
     ['recommendation_feedback', 'Lead verdicts — the basis of every accuracy metric'],
     ['suppression', 'Snoozes, so a handled ticket stops appearing'],
-    ['attention_weightage', 'Tunable score weights, editable from the UI'],
+    ['attention_weightage', 'Legacy score-weight fallback for configs without attention_weights'],
     ['digest_run', 'Delivery log — proves whether a digest was sent'],
     ['alert_log', 'Alert de-duplication, one alert per ticket per type per day'],
     ['embedding_store', 'Vector index for similar incidents and KB articles'],
@@ -716,7 +716,7 @@ g.code("""mysql -u sd_advisor -p sd_advisor_db -e "
   SHOW TABLES;
   SELECT component, weightage FROM attention_weightage ORDER BY weightage DESC;"
 """)
-g.p('You should see eleven tables plus the view, and seven weight rows totalling 100.')
+g.p('You should see eleven tables plus the view, and seven legacy weight rows totalling 100.')
 
 g.h2('6.4 Character set check')
 g.p('Your ticket data includes non-Latin text (the sample data contains Chinese-language '
@@ -1359,12 +1359,9 @@ g.callout('info', 'Most of this can be changed later from the browser.',
           'An ADMIN gets an "Admin settings" entry in the account menu, covering review '
           'thresholds, mail, the access-request workflow, presentation, the schedule and the '
           'model thresholds — plus a users page for roles, assignment groups, activation and '
-          'local passwords. Those changes are stored in the runtime_setting table as overrides '
-          'on this file; the file itself is never rewritten by the web process. It holds the '
-          'Vault address, the database host and the OIDC registration — everything that has to '
-          'be correct before the service can report that anything is wrong — and a process that '
-          'can corrupt it can stop the service starting, with no UI left to fix it from. '
-          'Get this file right once; expect to tune the rest from the page.')
+          'local passwords. The settings page writes its allow-listed application settings '
+          'directly to the active config file. Connection and credential settings remain '
+          'outside that page, so get the bootstrap values right before starting the service.')
 
 g.h2('11.1 Create the file')
 g.code("""cd /genai/etc/scripts/aged_ticket_advisor
@@ -1963,16 +1960,15 @@ g.table(['Page', 'What it covers'], [
 ], widths=[4.4, 12.0], code_cols=(0,))
 
 g.h3('Where the changes go')
-g.p('Into the runtime_setting table, as overrides on conf.json, with every change written to '
-    'setting_audit — who, when, from what, to what. conf.json is never rewritten. Only keys '
+g.p('Directly into the active config file. Changes made in Admin settings are also written '
+    'to setting_audit — who, when, from what, to what. Only keys '
     'listed in core/admin_settings.SPECS are editable; the Vault address, database credentials '
     'and OIDC registration are not on that list and cannot be put on it by a crafted request, '
-    'because the route looks each key up in the registry before it does anything.')
-g.p('Anything overridden is marked on the page, shown beside its conf.json value, and has a '
-    'Reset to the file value button. `python run.py doctor` lists every active override under '
-    '"settings overrides" — worth knowing, because reading conf.json over SSH is the first '
-    'thing anyone does when the service is behaving unexpectedly, and an override is invisible '
-    'there.')
+    'because the route looks each key up in the registry before it does anything. Attention '
+    'weights and per-group mail routing are also saved directly to the config file.')
+g.p('Legacy database overrides are marked on the page, shown beside the file value, and can '
+    'be reset to the file value. Saving a setting writes its current value into the config file '
+    'and removes that legacy override.')
 g.p('If you keep conf.json under source control, "Download conf.json" on the settings sidebar '
     'gives you the file as the service is actually running it. Commit that, and the next '
     'rebuild starts where the running service already is.')

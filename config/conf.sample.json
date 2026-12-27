@@ -109,6 +109,17 @@
         "digest_max_tickets_per_agent": 25
     },
 
+    "_comment_attention_weights": "Enabled component weights must total 100. Invalid totals use the built-in defaults.",
+    "attention_weights": {
+        "sla_risk": {"weightage": 25, "enabled": true},
+        "inactivity_duration": {"weightage": 25, "enabled": true},
+        "ticket_age": {"weightage": 10, "enabled": true},
+        "business_priority": {"weightage": 10, "enabled": true},
+        "reassignment_activity": {"weightage": 5, "enabled": true},
+        "unactioned_delay": {"weightage": 15, "enabled": true},
+        "duration_overrun": {"weightage": 10, "enabled": true}
+    },
+
     "scheduler": {
         "stream_interval_minutes": 10,
         "recommendation_interval_minutes": 60,
