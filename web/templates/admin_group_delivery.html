@@ -11,7 +11,7 @@
 {% if saved %}<div class="banner good"><div><strong>{{ saved }}</strong></div></div>{% endif %}
 
 <div class="banner">
-  <div>Scoped portal leads receive their group digest automatically. Selected ServiceNow leads and Cognizant addresses are added to daily digests. Risk alerts also go to active ServiceNow group members. Administrators are copied on both.</div>
+  <div>Daily digests go to scoped portal users, selected ServiceNow leads, and Cognizant lead addresses. Risk alerts go to active ServiceNow assignment-group users, selected ServiceNow leads, and configured Cognizant lead and agent addresses. Administrators are copied on both; recipients are deduplicated.</div>
 </div>
 
 <form method="post" action="/admin/group-delivery" id="group-delivery-form">
@@ -45,11 +45,20 @@
       </div>
 
       <div class="field" style="margin-top:16px;">
-        <label for="cognizant-{{ row.index }}">Cognizant email addresses</label>
+        <label for="cognizant-{{ row.index }}">Cognizant lead email addresses</label>
         <input type="text" id="cognizant-{{ row.index }}"
-               name="cognizant_{{ row.index }}" value="{{ row.cognizant_emails }}"
+               name="cognizant_leads_{{ row.index }}" value="{{ row.cognizant_lead_emails }}"
                placeholder="lead.one@cognizant.com; lead.two@cognizant.com">
-        <div class="subtle">Semicolon-separated. These addresses receive the daily digest, not risk alerts.</div>
+        <div class="subtle">Semicolon-separated. These recipients receive daily digests and risk alerts.</div>
+      </div>
+
+      <div class="field" style="margin-top:16px;">
+        <label for="cognizant-agents-{{ row.index }}">Cognizant agent email addresses</label>
+        <input type="text" id="cognizant-agents-{{ row.index }}"
+               name="cognizant_agents_{{ row.index }}"
+               value="{{ row.cognizant_agent_emails }}"
+               placeholder="agent.one@cognizant.com; agent.two@cognizant.com">
+        <div class="subtle">Semicolon-separated. These recipients receive risk alerts only.</div>
       </div>
     </div>
   </section>

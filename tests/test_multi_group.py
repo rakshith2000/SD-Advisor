@@ -140,6 +140,13 @@ class TestCovers:
 
 
 class TestAudienceForGroup:
+    @pytest.mark.parametrize('key', ['cognizant_lead_emails', 'cognizant_emails'])
+    def test_lead_cognizant_addresses_load_from_config(self, key):
+        d = dispatcher([], **{'mail.group_delivery': {
+            SD: {key: 'lead@cognizant.com'}}})
+        assert d._group_delivery_config(SD)['cognizant_lead_emails'] == (
+            'lead@cognizant.com')
+
     def test_leads_are_addressed_and_admins_copied(self):
         d = dispatcher([user('asha', [SD]), user('root', [], role='ADMIN')])
         audience = d.audience_for_group(SD)
@@ -168,9 +175,7 @@ class TestAudienceForGroup:
         d = dispatcher([user('watcher', [SD], role='VIEWER')])
         assert d.audience_for_group(SD, roles=('LEAD',))['to'] == []
 
-    def test_viewers_are_on_the_risk_alerts(self):
-        """An alert is something to act on now, and the viewers are the people
-        working the queue."""
+    def test_audience_supports_an_explicit_viewer_role(self):
         d = dispatcher([user('watcher', [SD], role='VIEWER')])
         assert (d.audience_for_group(SD, roles=('LEAD', 'VIEWER'))['to']
                 == ['watcher@example.com'])
@@ -386,7 +391,8 @@ class TestNoCrossQueueDisclosure:
     def test_configured_snow_and_cognizant_leads_receive_digest(self):
         config = {'mail.group_delivery': {
             SD: {'selected_leads': ['lead-snow'],
-                 'cognizant_emails': 'lead.one@cognizant.com; lead.two@cognizant.com'}}}
+                 'cognizant_lead_emails': 'lead.one@cognizant.com; lead.two@cognizant.com',
+                 'cognizant_agent_emails': 'agent@cognizant.com'}}}
         d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS,
                   **config)
         d.ctx.directory.selected_users['lead-snow'] = {
@@ -399,6 +405,7 @@ class TestNoCrossQueueDisclosure:
         assert set(message['to']) == {
             'asha@example.com', 'snow-lead@kohler.com',
             'lead.one@cognizant.com', 'lead.two@cognizant.com'}
+        assert 'agent@cognizant.com' not in message['to']
         assert message['cc'] == ['root@example.com']
 
     def test_an_unled_queue_is_not_sent_with_admins_as_primary_recipients(self):
@@ -450,6 +457,14 @@ class TestNoCrossQueueDisclosure:
 class TestRiskAlerts:
     def test_alerts_are_split_by_queue(self):
         d = wired([user('asha', [SD]), user('raj', [DS])], ROWS)
+        d.ctx.directory.members_by_group.update({
+            SD: [{'user_name': 'asha', 'name': 'Asha',
+                  'email': 'asha@example.com'}],
+            DS: [{'user_name': 'raj', 'name': 'Raj',
+                  'email': 'raj@example.com'}],
+            NW: [{'user_name': 'mei', 'name': 'Mei',
+                  'email': 'mei@example.com'}],
+        })
         d.send_risk_alerts(ROWS)
 
         seen = bodies(d.mailer.messages)
@@ -458,13 +473,15 @@ class TestRiskAlerts:
 
     def test_the_subject_names_the_queue(self):
         d = wired([user('asha', [SD])], ROWS)
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'asha', 'name': 'Asha', 'email': 'asha@example.com'}]
         d.send_risk_alerts([ticket('INC_SD', SD)])
         assert d.mailer.messages[0]['subject'].startswith(SD)
 
     def test_viewers_without_service_now_group_membership_are_not_alerted(self):
         d = wired([user('asha', [SD]), user('watcher', [SD], role='VIEWER')], ROWS)
         d.send_risk_alerts([ticket('INC_SD', SD)])
-        assert d.mailer.messages[0]['to'] == ['asha@example.com']
+        assert d.mailer.messages == []
 
     def test_alerts_include_active_service_now_group_members(self):
         d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS)
@@ -476,12 +493,56 @@ class TestRiskAlerts:
         d.send_risk_alerts([ticket('INC_SD', SD)])
 
         assert sorted(d.mailer.messages[0]['to']) == sorted([
-            'asha@example.com', 'agent1@kohler.com', 'agent2@kohler.com'])
+            'agent1@kohler.com', 'agent2@kohler.com'])
         assert d.mailer.messages[0]['cc'] == ['root@example.com']
+
+    def test_risk_alerts_include_both_cognizant_lists_and_dedupe_all_sources(self):
+        config = {'mail.group_delivery': {
+            SD: {
+                'selected_leads': ['lead-snow'],
+                'cognizant_lead_emails': 'lead@cognizant.com; shared@cognizant.com',
+                'cognizant_agent_emails': (
+                    'agent@cognizant.com; shared@cognizant.com'),
+            }}}
+        d = wired([
+            user('asha', [SD]),
+            user('root', [], role='ADMIN'),
+        ], ROWS, **config)
+        d.ctx.directory.selected_users['lead-snow'] = {
+            'user_name': 'lead-snow', 'name': 'Snow Lead',
+            'email': 'lead@cognizant.com'}
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'lead-snow', 'name': 'Snow Lead',
+             'email': 'LEAD@cognizant.com'},
+            {'user_name': 'agent1', 'name': 'Agent One',
+             'email': 'agent1@kohler.com'},
+        ]
+
+        d.send_risk_alerts([ticket('INC_SD', SD)])
+
+        message = d.mailer.messages[0]
+        assert set(message['to']) == {
+            'lead@cognizant.com', 'shared@cognizant.com',
+            'agent@cognizant.com', 'agent1@kohler.com'}
+        assert len(message['to']) == 4
+        assert 'asha@example.com' not in message['to']
+        assert message['cc'] == ['root@example.com']
+
+    def test_risk_alerts_still_include_group_leads_without_portal_accounts(self):
+        config = {'mail.group_delivery': {
+            SD: {'selected_leads': ['lead-snow']}}}
+        d = wired([], ROWS, **config)
+        d.ctx.directory.selected_users['lead-snow'] = {
+            'user_name': 'lead-snow', 'name': 'Snow Lead',
+            'email': 'snow-lead@kohler.com'}
+
+        d.send_risk_alerts([ticket('INC_SD', SD)])
+
+        assert d.mailer.messages[0]['to'] == ['snow-lead@kohler.com']
 
     def test_alert_recipient_sources_are_deduplicated(self):
         config = {'mail.group_delivery': {
-            SD: {'selected_leads': ['lead-snow'], 'cognizant_emails': ''}}}
+            SD: {'selected_leads': ['lead-snow'], 'cognizant_lead_emails': ''}}}
         d = wired([user('asha', [SD])], ROWS, **config)
         d.ctx.directory.selected_users['lead-snow'] = {
             'user_name': 'lead-snow', 'name': 'Asha', 'email': 'asha@example.com'}
@@ -503,11 +564,16 @@ class TestRiskAlerts:
 
     def test_administrators_are_copied(self):
         d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS)
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'agent1', 'name': 'Agent One',
+             'email': 'agent1@kohler.com'}]
         d.send_risk_alerts([ticket('INC_SD', SD)])
         assert d.mailer.messages[0]['cc'] == ['root@example.com']
 
     def test_a_queue_with_no_alerts_is_not_emailed(self):
         d = wired([user('mei', [NW]), user('asha', [SD])], ROWS)
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'asha', 'name': 'Asha', 'email': 'asha@example.com'}]
         d.send_risk_alerts([ticket('INC_SD', SD)])
         assert [m['to'] for m in d.mailer.messages] == [['asha@example.com']]
 
@@ -529,6 +595,14 @@ class TestRiskAlerts:
     def test_every_alert_is_delivered_somewhere(self):
         """The count that would catch a filter dropping rows on the floor."""
         d = wired([user('asha', [SD]), user('raj', [DS]), user('mei', [NW])], ROWS)
+        d.ctx.directory.members_by_group.update({
+            SD: [{'user_name': 'asha', 'name': 'Asha',
+                  'email': 'asha@example.com'}],
+            DS: [{'user_name': 'raj', 'name': 'Raj',
+                  'email': 'raj@example.com'}],
+            NW: [{'user_name': 'mei', 'name': 'Mei',
+                  'email': 'mei@example.com'}],
+        })
         result = d.send_risk_alerts(ROWS)
         assert result['delivered'] == len(ROWS)
         assert result['groups'] == 3

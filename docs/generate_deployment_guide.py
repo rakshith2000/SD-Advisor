@@ -208,8 +208,9 @@ g.code("""ServiceNow (READ ONLY)
         |
         v
   DELIVERY - one email per assignment group, never one shared email
-    daily lead digest   to scoped and configured leads plus Cognizant, cc all admins
-    risk alerts         to scoped leads and active ServiceNow group members, cc all admins
+    daily lead digest   to scoped portal users, configured ServiceNow leads and Cognizant leads
+    risk alerts         to active ServiceNow group members, configured leads and Cognizant leads/agents
+                        cc all admins on both
     per-agent digest    opt-in only, to the agent for their own tickets
     web board · Grafana""")
 

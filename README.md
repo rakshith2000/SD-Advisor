@@ -55,8 +55,8 @@ comments on a ticket.
                                                │
    DELIVERY ─────────────────────────────────  ▼  ─────────────────────────────
    one email per assignment group, never one shared email:
-    daily lead digest  → scoped portal + configured leads and Cognizant, cc all admins
-    risk alerts        → scoped leads + active SN group members, cc all admins
+    daily lead digest  → scoped portal users + configured SN leads + Cognizant leads, cc admins
+    risk alerts        → active SN group users + configured SN leads + Cognizant leads and agents, cc admins
     per-agent digest   → opt-in CLI only, the agent's own tickets
    web UI · Grafana
 ```
@@ -161,9 +161,11 @@ sudo systemctl restart aged-ticket-advisor
 Set `mail.group_delivery` defaults in `config/conf.json`, or configure each
 queue under **Admin → Mail routing**. Admin-page saves are written to the active
 config file; legacy MySQL overrides are cleared when those settings are saved.
-Each row can be reset to its file defaults. The daily digest is lead-only by
-default. `run.py digest --include-agents` is the explicit opt-in for additional
-per-agent digests.
+Configure Cognizant lead addresses for daily digests and risk alerts, and
+Cognizant agent addresses for risk alerts only. Each row can be reset to its
+file defaults. Risk alerts go to active ServiceNow group members rather than
+portal-scoped users. `run.py digest --include-agents` is the explicit opt-in
+for additional per-agent digests.
 
 ### Vault secrets
 

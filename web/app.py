@@ -1584,7 +1584,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                     selected = []
             group_delivery[row['assignment_group']] = {
                 'selected_leads': selected if isinstance(selected, list) else [],
-                'cognizant_emails': row.get('cognizant_emails') or '',
+                'cognizant_lead_emails': row.get('cognizant_emails') or '',
             }
         body = json.dumps(exported, indent=2, ensure_ascii=False) + '\n'
         log.info('%s exported the effective configuration', user['username'])
@@ -1610,7 +1610,12 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         for index, group in enumerate(groups):
             defaults = configured.get(group, {}) if isinstance(configured, dict) else {}
             selected = defaults.get('selected_leads', []) if isinstance(defaults, dict) else []
-            cognizant = defaults.get('cognizant_emails', '') if isinstance(defaults, dict) else ''
+            cognizant_leads = (
+                defaults.get('cognizant_lead_emails',
+                             defaults.get('cognizant_emails', ''))
+                if isinstance(defaults, dict) else '')
+            cognizant_agents = (defaults.get('cognizant_agent_emails', '')
+                                if isinstance(defaults, dict) else '')
             override = override_by_group.get(group)
             if override:
                 selected = override.get('lead_usernames') or []
@@ -1619,7 +1624,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                         selected = json.loads(selected)
                     except (TypeError, ValueError):
                         selected = []
-                cognizant = override.get('cognizant_emails') or ''
+                cognizant_leads = override.get('cognizant_emails') or ''
             selected = selected if isinstance(selected, list) else []
 
             users_by_name = {}
@@ -1635,7 +1640,8 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             ]
             rows.append({'index': index, 'group': group,
                          'lead_users': lead_users,
-                         'cognizant_emails': str(cognizant or '')})
+                         'cognizant_lead_emails': str(cognizant_leads or ''),
+                         'cognizant_agent_emails': str(cognizant_agents or '')})
 
         return render(request, 'admin_group_delivery.html', groups=rows,
                       saved=saved, error=error)
@@ -1663,9 +1669,14 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             selected = list(dict.fromkeys(
                 str(value).strip() for value in form.getlist(f'lead_{index}')
                 if str(value).strip()))
-            addresses_raw = str(form.get(f'cognizant_{index}', '') or '').strip()
+            addresses_raw = str(
+                form.get(f'cognizant_leads_{index}', '') or '').strip()
             addresses = [part.strip() for part in addresses_raw.split(';') if part.strip()]
-            invalid = [address for address in addresses
+            agent_addresses_raw = str(
+                form.get(f'cognizant_agents_{index}', '') or '').strip()
+            agent_addresses = [
+                part.strip() for part in agent_addresses_raw.split(';') if part.strip()]
+            invalid = [address for address in addresses + agent_addresses
                        if not address_pattern.fullmatch(address)]
             if invalid:
                 return RedirectResponse(
@@ -1685,15 +1696,17 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
                     f'/admin/group-delivery?error={quote("Selected ServiceNow user is inactive or unknown: " + missing[0])}',
                     status_code=303)
 
-            pending.append((group, selected, ';'.join(addresses)))
+            pending.append((group, selected, ';'.join(addresses),
+                            ';'.join(agent_addresses)))
 
         group_delivery = ctx.settings.get('mail.group_delivery', {}) or {}
         if not isinstance(group_delivery, dict):
             group_delivery = {}
-        for group, selected, addresses in pending:
+        for group, selected, addresses, agent_addresses in pending:
             group_delivery[group] = {
                 'selected_leads': selected,
-                'cognizant_emails': addresses,
+                'cognizant_lead_emails': addresses,
+                'cognizant_agent_emails': agent_addresses,
             }
         try:
             ctx.settings.update_file_values({'mail.group_delivery': group_delivery})
@@ -1701,7 +1714,7 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
             return RedirectResponse(
                 f'/admin/group-delivery?error={quote(str(exc))}', status_code=303)
         try:
-            for group, _selected, _addresses in pending:
+            for group, _selected, _addresses, _agent_addresses in pending:
                 ctx.db.delete('assignment_group_delivery', [
                     {'col': 'assignment_group', 'op': 'eq', 'val': group},
                 ])

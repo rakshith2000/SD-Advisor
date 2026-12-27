@@ -6,8 +6,9 @@ only has to call one method.
 
 Recipient resolution is deliberately group-scoped: portal leads and
 administrator-configured ServiceNow leads receive the group's digest;
-Cognizant addresses are digest-only; risk alerts also reach active members of
-that ServiceNow assignment group. Administrators are copied on both.
+Cognizant lead addresses receive digests and risk alerts. Risk alerts also
+reach active members of the ServiceNow assignment group and configured
+Cognizant agent addresses. Administrators are copied on both.
 """
 
 import datetime
@@ -163,6 +164,8 @@ class Dispatcher:
     def recipients_for(self, group: str,
                        roles: Sequence[str] = ('LEAD',)) -> List[str]:
         """Deliverable addresses for one assignment group, in the given roles."""
+        if not roles:
+            return []
         users = self.db.retrieve('advisor_user', conditions=[
             {'col': 'active', 'op': 'eq', 'val': 1},
             {'col': 'role', 'op': 'i', 'val': list(roles)},
@@ -173,7 +176,8 @@ class Dispatcher:
     def audience_for_group(self, group: str,
                            roles: Sequence[str] = ('LEAD',),
                            include_cognizant: bool = False,
-                           include_group_members: bool = False) -> Dict[str, List[str]]:
+                           include_group_members: bool = False,
+                           include_agent_cognizant: bool = False) -> Dict[str, List[str]]:
         """Who to write to about one queue, and who to copy.
 
         To: the people who own the queue. Cc: every administrator, so there is
@@ -197,7 +201,12 @@ class Dispatcher:
                 log.exception('Could not resolve selected ServiceNow leads for %s', group)
 
         if include_cognizant:
-            to.extend(self._valid_addresses(group_config['cognizant_emails']))
+            to.extend(self._valid_addresses(
+                group_config['cognizant_lead_emails']))
+
+        if include_agent_cognizant:
+            to.extend(self._valid_addresses(
+                group_config['cognizant_agent_emails']))
 
         if include_group_members:
             try:
@@ -224,7 +233,12 @@ class Dispatcher:
         configured = self.settings.get('mail.group_delivery', {}) or {}
         value = configured.get(group, {}) if isinstance(configured, dict) else {}
         leads = value.get('selected_leads', []) if isinstance(value, dict) else []
-        cognizant = value.get('cognizant_emails', '') if isinstance(value, dict) else ''
+        cognizant_leads = (
+            value.get('cognizant_lead_emails',
+                      value.get('cognizant_emails', ''))
+            if isinstance(value, dict) else '')
+        cognizant_agents = (value.get('cognizant_agent_emails', '')
+                            if isinstance(value, dict) else '')
 
         try:
             rows = self.db.retrieve('assignment_group_delivery', conditions=[
@@ -244,14 +258,15 @@ class Dispatcher:
                 except (ValueError, TypeError):
                     stored_leads = []
             leads = stored_leads if isinstance(stored_leads, list) else []
-            cognizant = row.get('cognizant_emails') or ''
+            cognizant_leads = row.get('cognizant_emails') or ''
 
         if isinstance(leads, str):
             leads = [item.strip() for item in leads.split(';') if item.strip()]
         return {
             'selected_leads': list(dict.fromkeys(
                 str(item).strip() for item in leads if str(item).strip())),
-            'cognizant_emails': str(cognizant or ''),
+            'cognizant_lead_emails': str(cognizant_leads or ''),
+            'cognizant_agent_emails': str(cognizant_agents or ''),
         }
 
     def _active_group_members(self, group: str) -> List[Dict[str, str]]:
@@ -510,9 +525,10 @@ class Dispatcher:
         assignment group, because the alert body carries short descriptions
         and caller names and those belong to one team at a time.
 
-        Wider than the digest on purpose: every active member of the ServiceNow
-        assignment group is included, along with its leads. Administrators are
-        copied, as on the digest.
+        The audience is the active ServiceNow assignment-group roster, the
+        explicitly selected ServiceNow leads, and configured Cognizant lead
+        and agent addresses. Portal-scoped leads are not implicitly included.
+        Administrators are copied, as on the digest.
 
         An alert on a ticket with no assignment group is reported rather than
         sent. It belongs to no queue, so there is no correct audience for it,
@@ -551,7 +567,8 @@ class Dispatcher:
         for group in sorted(by_group):
             mine = by_group[group]
             audience = self.audience_for_group(
-                group, roles=('LEAD',), include_group_members=True)
+                group, roles=(), include_cognizant=True,
+                include_group_members=True, include_agent_cognizant=True)
             if not audience['to']:
                 log.error('Nobody to send %d %s risk alert(s) to', len(mine), group)
                 continue
