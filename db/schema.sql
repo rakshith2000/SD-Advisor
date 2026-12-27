@@ -245,6 +245,19 @@ CREATE TABLE IF NOT EXISTS digest_run (
 
 
 -- ---------------------------------------------------------------------------
+-- Per-assignment-group mail recipients configured by administrators
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS assignment_group_delivery (
+    assignment_group VARCHAR(150) NOT NULL,
+    lead_usernames   JSON         NOT NULL,
+    cognizant_emails TEXT         NULL,
+    updated_by       VARCHAR(100) NULL,
+    updated_at       DATETIME     NOT NULL,
+    PRIMARY KEY (assignment_group)
+) ENGINE=InnoDB;
+
+
+-- ---------------------------------------------------------------------------
 -- Alert dedupe - one alert per ticket per type per day
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS alert_log (

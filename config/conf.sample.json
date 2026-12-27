@@ -141,7 +141,22 @@
         "from_address": "sd-advisor@kohlerco.com",
         "reply_to": "servicedesk-leads@kohlerco.com",
         "always_bcc": [],
-        "subject_prefix": "[BacklogLens AI]"
+        "subject_prefix": "[BacklogLens AI]",
+        "_comment_group_delivery": "Per-group lead routing defaults. Active portal LEAD accounts scoped to each group are included automatically. selected_leads are ServiceNow user_name values. Cognizant addresses receive the daily digest only. Admins remain Cc on digests and risk alerts.",
+        "group_delivery": {
+            "Service Desk": {
+                "selected_leads": [],
+                "cognizant_emails": ""
+            },
+            "Desktop Support": {
+                "selected_leads": [],
+                "cognizant_emails": ""
+            },
+            "Network Operations": {
+                "selected_leads": [],
+                "cognizant_emails": ""
+            }
+        }
     },
 
     "web": {

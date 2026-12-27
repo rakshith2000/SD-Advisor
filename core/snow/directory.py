@@ -26,7 +26,8 @@ person has authenticated correctly and the enrichment is a convenience.
 from typing import Any, Dict, List, Optional, Sequence
 
 from core.logging_setup import get_logger
-from core.snow.base import DISPLAY_AND_VALUE, display_value
+from core.snow.base import (DISPLAY_AND_VALUE, display_value,
+                            reference_sys_id)
 
 log = get_logger('core.snow.directory')
 
@@ -73,7 +74,8 @@ class DirectoryReader:
     def full_names_for_usernames(self, usernames: Sequence[str]) -> Dict[str, str]:
         """Resolve ServiceNow login IDs to display names in one request."""
         values = list(dict.fromkeys(
-            str(username).strip() for username in usernames if str(username).strip()))
+            str(username).strip() for username in usernames
+            if str(username).strip() and not any(c in str(username) for c in '^,=')))
         if not values:
             return {}
 
@@ -95,6 +97,68 @@ class DirectoryReader:
             if username and full_name:
                 names[username] = full_name
         return names
+
+    def search_active_users(self, text: str, limit: int = 50) -> List[Dict[str, str]]:
+        """Search active ServiceNow users for the group-delivery selector."""
+        term = str(text or '').strip().replace('^', '').replace(',', '').replace('=', '')
+        if len(term) < 2:
+            return []
+        limit = max(1, min(int(limit), 100))
+        rows = self.client.get('sys_user', {
+            'sysparm_query': (f'active=true^nameLIKE{term}^ORactive=true'
+                              f'^user_nameLIKE{term}'),
+            'sysparm_fields': 'user_name,name,email',
+            'sysparm_display_value': DISPLAY_AND_VALUE,
+            'sysparm_limit': limit,
+            'sysparm_orderby': 'name',
+        })
+        return [self._user_record(row) for row in rows
+                if display_value(row.get('user_name')).strip()]
+
+    def users_by_usernames(self, usernames: Sequence[str]) -> Dict[str, Dict[str, str]]:
+        """Read active ServiceNow user details for selected login IDs."""
+        values = list(dict.fromkeys(
+            str(username).strip() for username in usernames
+            if str(username).strip() and not any(c in str(username) for c in '^,=')))
+        if not values:
+            return {}
+        rows = self.client.get_all('sys_user', {
+            'sysparm_query': 'active=true^user_nameIN' + ','.join(values),
+            'sysparm_fields': 'user_name,name,email,active',
+            'sysparm_display_value': DISPLAY_AND_VALUE,
+        }, max_records=len(values))
+        return {
+            user['user_name'].lower(): user for user in
+            (self._user_record(row) for row in rows) if user['user_name']
+        }
+
+    def active_assignment_group_members(self, group_name: str) -> List[Dict[str, str]]:
+        """Return active users and email addresses in one assignment group."""
+        memberships = self.client.get_all('sys_user_grmember', {
+            'sysparm_query': f'group.name={group_name}^user.active=true',
+            'sysparm_fields': 'user',
+            'sysparm_display_value': DISPLAY_AND_VALUE,
+        })
+        sys_ids = list(dict.fromkeys(
+            reference_sys_id(row.get('user')) for row in memberships
+            if reference_sys_id(row.get('user'))))
+        if not sys_ids:
+            return []
+        rows = self.client.get_all('sys_user', {
+            'sysparm_query': 'active=true^sys_idIN' + ','.join(sys_ids),
+            'sysparm_fields': 'user_name,name,email,active',
+            'sysparm_display_value': DISPLAY_AND_VALUE,
+        }, max_records=len(sys_ids))
+        users = [self._user_record(row) for row in rows]
+        return [user for user in users if user['email']]
+
+    @staticmethod
+    def _user_record(row: Dict[str, Any]) -> Dict[str, str]:
+        return {
+            'user_name': display_value(row.get('user_name')).strip(),
+            'name': display_value(row.get('name')).strip(),
+            'email': display_value(row.get('email')).strip(),
+        }
 
     # -- internals ---------------------------------------------------------
 

@@ -4,12 +4,17 @@ Sits between DigestBuilder (what to say) and Mailer (how to send it), so
 templates are the only place that knows about presentation and the scheduler
 only has to call one method.
 
-Recipient resolution is deliberately conservative: leads come from
-advisor_user, agents only get their own tickets, and if an address cannot be
-resolved the digest still goes to the leads rather than silently vanishing.
+Recipient resolution is deliberately group-scoped: portal leads and
+administrator-configured ServiceNow leads receive the group's digest;
+Cognizant addresses are digest-only; risk alerts also reach active members of
+that ServiceNow assignment group. Administrators are copied on both.
 """
 
 import datetime
+import json
+import re
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -115,6 +120,8 @@ class Dispatcher:
         self.builder = DigestBuilder(context)
         self.mailer = Mailer(context.settings, context.vault, context.db)
         self.env = build_environment(context.settings)
+        self._group_member_cache: Dict[str, Any] = {}
+        self._group_member_cache_lock = threading.Lock()
 
     # -- recipients --------------------------------------------------------
 
@@ -164,7 +171,9 @@ class Dispatcher:
                 if u.get('email') and self._covers(u, group)]
 
     def audience_for_group(self, group: str,
-                           roles: Sequence[str] = ('LEAD',)) -> Dict[str, List[str]]:
+                           roles: Sequence[str] = ('LEAD',),
+                           include_cognizant: bool = False,
+                           include_group_members: bool = False) -> Dict[str, List[str]]:
         """Who to write to about one queue, and who to copy.
 
         To: the people who own the queue. Cc: every administrator, so there is
@@ -178,18 +187,109 @@ class Dispatcher:
         indication that there was anything to send.
         """
         to = self.recipients_for(group, roles)
+        group_config = self._group_delivery_config(group)
+        selected_usernames = group_config['selected_leads']
+        if selected_usernames:
+            try:
+                selected = self.ctx.directory.users_by_usernames(selected_usernames)
+                to.extend(user['email'] for user in selected.values() if user.get('email'))
+            except Exception:
+                log.exception('Could not resolve selected ServiceNow leads for %s', group)
+
+        if include_cognizant:
+            to.extend(self._valid_addresses(group_config['cognizant_emails']))
+
+        if include_group_members:
+            try:
+                to.extend(user['email'] for user in self._active_group_members(group)
+                          if user.get('email'))
+            except Exception:
+                log.exception('Could not resolve ServiceNow group members for %s', group)
+
+        to = self._dedupe_addresses(to)
         cc = [a['email'] for a in self.admins()]
 
         if not to:
-            log.warning('No %s with %s in scope - addressing the digest for that '
-                        'queue to the administrators instead',
-                        '/'.join(roles).lower(), group)
-            return {'to': cc, 'cc': [], 'orphaned': True}
+            log.warning('No primary recipients for %s; message will not be sent '
+                        '(administrators remain Cc only)', group)
+            return {'to': [], 'cc': self._dedupe_addresses(cc), 'orphaned': True}
 
         addressed = {t.strip().lower() for t in to}
         return {'to': to,
-                'cc': [c for c in cc if c.strip().lower() not in addressed],
+                'cc': self._dedupe_addresses(
+                    c for c in cc if c.strip().lower() not in addressed),
                 'orphaned': False}
+
+    def _group_delivery_config(self, group: str) -> Dict[str, Any]:
+        configured = self.settings.get('mail.group_delivery', {}) or {}
+        value = configured.get(group, {}) if isinstance(configured, dict) else {}
+        leads = value.get('selected_leads', []) if isinstance(value, dict) else []
+        cognizant = value.get('cognizant_emails', '') if isinstance(value, dict) else ''
+
+        try:
+            rows = self.db.retrieve('assignment_group_delivery', conditions=[
+                {'col': 'assignment_group', 'op': 'eq', 'val': group},
+            ], limit=1)
+        except Exception:
+            rows = []
+            log.debug('Per-group mail settings are unavailable; using conf.json defaults',
+                      exc_info=True)
+
+        if rows:
+            row = rows[0]
+            stored_leads = row.get('lead_usernames') or []
+            if isinstance(stored_leads, (str, bytes)):
+                try:
+                    stored_leads = json.loads(stored_leads)
+                except (ValueError, TypeError):
+                    stored_leads = []
+            leads = stored_leads if isinstance(stored_leads, list) else []
+            cognizant = row.get('cognizant_emails') or ''
+
+        if isinstance(leads, str):
+            leads = [item.strip() for item in leads.split(';') if item.strip()]
+        return {
+            'selected_leads': list(dict.fromkeys(
+                str(item).strip() for item in leads if str(item).strip())),
+            'cognizant_emails': str(cognizant or ''),
+        }
+
+    def _active_group_members(self, group: str) -> List[Dict[str, str]]:
+        now = time.monotonic()
+        key = group.strip().lower()
+        with self._group_member_cache_lock:
+            cached = self._group_member_cache.get(key)
+            if cached and now - cached[0] < 300:
+                return [dict(user) for user in cached[1]]
+
+        try:
+            users = self.ctx.directory.active_assignment_group_members(group)
+        except Exception:
+            if cached:
+                log.warning('ServiceNow roster lookup failed for %s; using cached '
+                            'roster from %.0f seconds ago', group, now - cached[0],
+                            exc_info=True)
+                return [dict(user) for user in cached[1]]
+            raise
+        with self._group_member_cache_lock:
+            self._group_member_cache[key] = (now, [dict(user) for user in users])
+        return users
+
+    @staticmethod
+    def _dedupe_addresses(addresses) -> List[str]:
+        result, seen = [], set()
+        for address in addresses:
+            address = str(address or '').strip()
+            key = address.lower()
+            if address and '@' in address and key not in seen:
+                result.append(address)
+                seen.add(key)
+        return result
+
+    @staticmethod
+    def _valid_addresses(raw: str) -> List[str]:
+        return [address.strip() for address in str(raw or '').split(';')
+                if re.fullmatch(r'[^@\s;]+@[^@\s;]+\.[^@\s;]+', address.strip())]
 
     def admins(self) -> List[Dict[str, Any]]:
         """Administrators with a deliverable address.
@@ -294,7 +394,8 @@ class Dispatcher:
         results: List[Dict[str, Any]] = []
 
         for group in groups:
-            audience = self.audience_for_group(group, roles=('LEAD',))
+            audience = self.audience_for_group(
+                group, roles=('LEAD',), include_cognizant=True)
             if not audience['to']:
                 log.error('Nobody to send the %s digest to - no lead with that '
                           'queue in scope, and no administrator has an email '
@@ -409,9 +510,9 @@ class Dispatcher:
         assignment group, because the alert body carries short descriptions
         and caller names and those belong to one team at a time.
 
-        Wider than the digest on purpose: leads and viewers both, since an
-        alert is something to act on now and the viewers are the people
-        working the queue. Administrators are copied, as on the digest.
+        Wider than the digest on purpose: every active member of the ServiceNow
+        assignment group is included, along with its leads. Administrators are
+        copied, as on the digest.
 
         An alert on a ticket with no assignment group is reported rather than
         sent. It belongs to no queue, so there is no correct audience for it,
@@ -449,7 +550,8 @@ class Dispatcher:
 
         for group in sorted(by_group):
             mine = by_group[group]
-            audience = self.audience_for_group(group, roles=('LEAD', 'VIEWER'))
+            audience = self.audience_for_group(
+                group, roles=('LEAD',), include_group_members=True)
             if not audience['to']:
                 log.error('Nobody to send %d %s risk alert(s) to', len(mine), group)
                 continue

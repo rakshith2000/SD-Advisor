@@ -208,9 +208,9 @@ g.code("""ServiceNow (READ ONLY)
         |
         v
   DELIVERY - one email per assignment group, never one shared email
-    daily lead digest   to that queue's leads, cc all admins
-    risk alerts         to that queue's leads and viewers, cc all admins
-    per-agent digest    to the agent, their own tickets only
+    daily lead digest   to scoped and configured leads plus Cognizant, cc all admins
+    risk alerts         to scoped leads and active ServiceNow group members, cc all admins
+    per-agent digest    opt-in only, to the agent for their own tickets
     web board · Grafana""")
 
 
@@ -2975,7 +2975,7 @@ PIPELINE (run from the project directory, venv activated)
   python run.py sync --full
   python run.py signals
   python run.py recommend [--force] [-n N]
-  python run.py digest [--no-agents]
+    python run.py digest [--include-agents]
   python run.py preview -o /tmp/d.html
   python run.py backfill --days 180
   python run.py sla-map

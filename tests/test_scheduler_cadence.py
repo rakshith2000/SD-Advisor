@@ -15,6 +15,7 @@ board rather than last hour's.
     python -m pytest tests/test_scheduler_cadence.py -q
 """
 
+import inspect
 import sys
 from pathlib import Path
 
@@ -140,6 +141,12 @@ class TestHourlyRefresh:
         everything = runner(FakeSync(fail=True),
                             FakeOrchestrator(fail_signals=True, fail_recs=True))
         assert everything.hourly_refresh()['sync'] == {'error': True}
+
+
+class TestDailyDigestAudience:
+    def test_agent_digests_are_opt_in(self):
+        parameter = inspect.signature(JobRunner.daily_digest).parameters['include_agents']
+        assert parameter.default is False
 
 
 class StubRunner:

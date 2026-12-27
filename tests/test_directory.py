@@ -77,13 +77,27 @@ class FakeUserLookupClient:
         return list(self.rows)
 
 
+class FakeRosterClient:
+    def __init__(self, rows_by_table):
+        self.rows_by_table = rows_by_table
+        self.calls = []
+
+    def get(self, table, params):
+        self.calls.append((table, params))
+        return list(self.rows_by_table.get(table, []))
+
+    def get_all(self, table, params, max_records=None):
+        self.calls.append((table, params))
+        return list(self.rows_by_table.get(table, []))
+
+
 def membership(*names):
     return [{'group': reference(n), 'user': reference('Jane Doe')} for n in names]
 
 
 # ---------------------------------------------------------------------------
 
-class TestIntersection:
+class TestTrackedGroupIntersection:
     def test_only_tracked_groups_are_granted(self):
         """The property that bounds this. The other 27 memberships - approval
         groups, distribution lists, CAB - must not become board scope."""
@@ -120,6 +134,45 @@ class TestUserFullNames:
 
         assert DirectoryReader(BrokenClient()).full_names_for_usernames(['ko20g06']) == {}
 
+    def test_active_user_search_is_bounded_and_searches_name_or_login(self):
+        client = FakeRosterClient({'sys_user': [{
+            'user_name': reference('ko20g06'),
+            'name': reference('Santiago Sisto'),
+            'email': reference('santiago@example.com'),
+        }]})
+
+        users = DirectoryReader(client).search_active_users('Santiago', limit=30)
+
+        assert users == [{'user_name': 'ko20g06', 'name': 'Santiago Sisto',
+                          'email': 'santiago@example.com'}]
+        table, params = client.calls[0]
+        assert table == 'sys_user'
+        assert 'active=true' in params['sysparm_query']
+        assert 'nameLIKESantiago' in params['sysparm_query']
+        assert params['sysparm_limit'] == 30
+
+    def test_active_assignment_group_members_resolve_to_email(self):
+        sys_id = '1' * 32
+        client = FakeRosterClient({
+            'sys_user_grmember': [{'user': {
+                'display_value': 'Santiago Sisto', 'value': sys_id}}],
+            'sys_user': [{
+                'user_name': reference('ko20g06'),
+                'name': reference('Santiago Sisto'),
+                'email': reference('santiago@example.com'),
+            }],
+        })
+
+        users = DirectoryReader(client).active_assignment_group_members('Service Desk')
+
+        assert users == [{'user_name': 'ko20g06', 'name': 'Santiago Sisto',
+                          'email': 'santiago@example.com'}]
+        assert client.calls[0][0] == 'sys_user_grmember'
+        assert 'group.name=Service Desk^user.active=true' in client.calls[0][1]['sysparm_query']
+        assert f'sys_idIN{sys_id}' in client.calls[1][1]['sysparm_query']
+
+
+class TestIntersection:
     def test_matching_ignores_case_and_padding(self):
         reader = DirectoryReader(FakeClient(rows=membership('  service desk ')))
         assert reader.assignment_groups_for(

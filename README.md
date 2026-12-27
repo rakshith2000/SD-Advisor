@@ -55,9 +55,9 @@ comments on a ticket.
                                                │
    DELIVERY ─────────────────────────────────  ▼  ─────────────────────────────
    one email per assignment group, never one shared email:
-     daily lead digest  → that queue's leads,            cc all admins
-     risk alerts        → that queue's leads and viewers, cc all admins
-     per-agent digest   → the agent, their own tickets only
+    daily lead digest  → scoped portal + configured leads and Cognizant, cc all admins
+    risk alerts        → scoped leads + active SN group members, cc all admins
+    per-agent digest   → opt-in CLI only, the agent's own tickets
    web UI · Grafana
 ```
 
@@ -148,6 +148,22 @@ sudo cp ops/aged-ticket-advisor.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now aged-ticket-advisor
 ```
 
+### Existing deployments
+
+After deploying this version, apply the per-group delivery migration before
+opening the new admin page:
+
+```bash
+mysql -u <database-user> -p sd_advisor_db < db/migrations/013_assignment_group_delivery.sql
+sudo systemctl restart aged-ticket-advisor
+```
+
+Set `mail.group_delivery` defaults in `config/conf.json`, or configure each
+queue under **Admin → Mail routing**. Admin-page saves are stored in MySQL and
+override that queue's file defaults; each row can be reset to its `conf.json`
+defaults. The daily digest is lead-only by default. `run.py digest --include-agents`
+is the explicit opt-in for additional per-agent digests.
+
 ### Vault secrets
 
 ```
@@ -201,7 +217,8 @@ Use a **separate Vault token** from the audit tool, scoped to these paths only.
 ### ServiceNow permissions
 
 Read on `incident`, `sys_history_line`, `task_sla`, `kb_knowledge`,
-`m2m_kb_task`, `change_request`, `problem`, `sys_user`. **No write anywhere.**
+`m2m_kb_task`, `change_request`, `problem`, `sys_user`, `sys_user_grmember`.
+**No write anywhere.**
 
 ---
 
@@ -214,7 +231,7 @@ Read on `incident`, `sys_history_line`, `task_sla`, `kb_knowledge`,
 | `run.py sync [--full]` | One sync pass |
 | `run.py signals` | Recompute signals and scores |
 | `run.py recommend [-n N] [--force]` | LLM pass |
-| `run.py digest [--no-agents]` | Build and send digests |
+| `run.py digest [--include-agents]` | Build lead digests; optionally add per-agent digests |
 | `run.py backfill [--days 180]` | Build the vector index and baselines |
 | `run.py preview -o out.html` | Render the digest without sending |
 | `run.py adduser ...` | Create a UI account |
@@ -229,6 +246,7 @@ Read on `incident`, `sys_history_line`, `task_sla`, `kb_knowledge`,
 | `/agents` | Per-agent rollup, with the optional audit-compliance column |
 | `/accuracy` | Agreement, precision, coverage, silent breaches |
 | `/settings/weights` | Tune the attention score (admin) |
+| `/admin/group-delivery` | Configure per-group ServiceNow leads and Cognizant digest recipients (admin) |
 | `/api/board`, `/api/ticket/{n}`, `/api/accuracy` | JSON, for Grafana and automation |
 | `/healthz` | Liveness, last sync watermark, LLM reachability |
 | `/webhook/snow` | Optional push trigger (shared-secret header) |

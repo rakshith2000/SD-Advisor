@@ -19,7 +19,7 @@ concurrent runs.
 """
 
 import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -97,7 +97,7 @@ class JobRunner:
         result['recommendations'] = self.recommendation_pass(limit)
         return result
 
-    def daily_digest(self, assignment_groups=None, include_agents: bool = True) -> Dict[str, Any]:
+    def daily_digest(self, assignment_groups=None, include_agents: bool = False) -> Dict[str, Any]:
         """Refresh recommendations first so the digest is never stale.
 
         Still does its own full sync even though the hourly job now does one

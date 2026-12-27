@@ -6,7 +6,7 @@
     python run.py sync [--full]    # one sync pass
     python run.py signals          # recompute signals for the aged backlog
     python run.py recommend [-n N] # LLM pass
-    python run.py digest [--no-agents]
+    python run.py digest [--include-agents]
     python run.py backfill [--days 180]
     python run.py preview -o out.html
     python run.py adduser --username x --role LEAD
@@ -121,7 +121,7 @@ def cmd_digest(args) -> int:
     from scheduler.jobs import JobRunner
 
     ctx = get_context(args.config)
-    _pretty(JobRunner(ctx).daily_digest(include_agents=not args.no_agents))
+    _pretty(JobRunner(ctx).daily_digest(include_agents=args.include_agents))
     return 0
 
 
@@ -717,7 +717,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_recommend)
 
     p = sub.add_parser('digest', help='build and send the digests')
-    p.add_argument('--no-agents', action='store_true', help='leads only')
+    agent_options = p.add_mutually_exclusive_group()
+    agent_options.add_argument('--include-agents', action='store_true',
+                               help='also send individual agent digests')
+    agent_options.add_argument('--no-agents', action='store_true',
+                               help='deprecated; daily digest is lead-only by default')
     p.set_defaults(func=cmd_digest)
 
     p = sub.add_parser('backfill', help='build the evidence index and baselines')

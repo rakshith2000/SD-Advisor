@@ -11,7 +11,7 @@ about it is visible to the sender.
 
 The delivery model is now one email per queue:
 
-    to    the leads of that queue (plus viewers, for risk alerts)
+    to    the leads of that queue (plus active ServiceNow group members for alerts)
     cc    every administrator
     subj  names the queue
 
@@ -25,6 +25,8 @@ Desktop Support lead their tickets are awaiting the Service Desk.
 """
 
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -63,8 +65,14 @@ class FakeDb:
 
     def __init__(self, users):
         self.users = users
+        self.group_deliveries = []
 
     def retrieve(self, table, columns=None, conditions=None, **kw):
+        if table == 'assignment_group_delivery':
+            rows = [dict(r) for r in self.group_deliveries]
+            for cond in (conditions or []):
+                rows = [r for r in rows if r.get(cond['col']) == cond['val']]
+            return rows
         rows = [dict(u) for u in self.users]
         for cond in (conditions or []):
             col, op, val = cond['col'], cond['op'], cond['val']
@@ -171,13 +179,11 @@ class TestAudienceForGroup:
         d = dispatcher([dict(user('ghost', [SD]), email=None)])
         assert d.audience_for_group(SD)['to'] == []
 
-    def test_an_unled_queue_falls_back_to_the_administrators(self):
-        """Not dropped. An unstaffed queue is a provisioning gap, and a digest
-        that silently goes nowhere is how it stays one."""
+    def test_an_unled_queue_does_not_address_admins_as_primary_recipients(self):
         d = dispatcher([user('root', [], role='ADMIN')])
         audience = d.audience_for_group(NW)
-        assert audience['to'] == ['root@example.com']
-        assert audience['cc'] == []
+        assert audience['to'] == []
+        assert audience['cc'] == ['root@example.com']
         assert audience['orphaned'] is True
 
     def test_a_staffed_queue_is_not_flagged_as_orphaned(self):
@@ -292,8 +298,27 @@ class FakeEnv:
         return T()
 
 
+class FakeDirectory:
+    def __init__(self):
+        self.selected_users = {}
+        self.members_by_group = {}
+        self.fail_members = False
+
+    def users_by_usernames(self, usernames):
+        return {name.lower(): self.selected_users[name.lower()]
+                for name in usernames if name.lower() in self.selected_users}
+
+    def active_assignment_group_members(self, group):
+        if self.fail_members:
+            raise RuntimeError('ServiceNow is unavailable')
+        return list(self.members_by_group.get(group, []))
+
+
 def wired(users, rows, **settings):
     d = dispatcher(users, **settings)
+    d.ctx = type('Context', (), {'directory': FakeDirectory()})()
+    d._group_member_cache = {}
+    d._group_member_cache_lock = threading.Lock()
     d.builder = FakeBuilder(rows)
     d.env = FakeEnv()
     d.mailer = Sent()
@@ -358,13 +383,30 @@ class TestNoCrossQueueDisclosure:
         assert sorted(bodies(d.mailer.messages)['root@example.com']) == [
             'INC_DS', 'INC_SD']
 
-    def test_an_unled_queue_reaches_the_administrators_rather_than_nobody(self):
+    def test_configured_snow_and_cognizant_leads_receive_digest(self):
+        config = {'mail.group_delivery': {
+            SD: {'selected_leads': ['lead-snow'],
+                 'cognizant_emails': 'lead.one@cognizant.com; lead.two@cognizant.com'}}}
+        d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS,
+                  **config)
+        d.ctx.directory.selected_users['lead-snow'] = {
+            'user_name': 'lead-snow', 'name': 'Snow Lead',
+            'email': 'snow-lead@kohler.com'}
+
+        d.send_lead_digest([SD])
+
+        message = d.mailer.messages[0]
+        assert set(message['to']) == {
+            'asha@example.com', 'snow-lead@kohler.com',
+            'lead.one@cognizant.com', 'lead.two@cognizant.com'}
+        assert message['cc'] == ['root@example.com']
+
+    def test_an_unled_queue_is_not_sent_with_admins_as_primary_recipients(self):
         d = wired([user('root', [], role='ADMIN')], ROWS)
         result = d.send_lead_digest([NW])
 
-        assert d.mailer.messages[0]['to'] == ['root@example.com']
-        assert d.mailer.messages[0]['body'] == 'INC_NW'
-        assert result['digests'][0]['orphaned'] is True
+        assert d.mailer.messages == []
+        assert result['reason'] == 'no_recipients'
 
     def test_a_queue_with_nothing_aged_sends_no_email(self):
         d = wired([user('mei', [NW])], [ticket('INC_SD', SD)])
@@ -419,13 +461,45 @@ class TestRiskAlerts:
         d.send_risk_alerts([ticket('INC_SD', SD)])
         assert d.mailer.messages[0]['subject'].startswith(SD)
 
-    def test_viewers_are_addressed_as_well_as_leads(self):
-        """Wider than the digest: an alert is something to act on now, and the
-        viewers are the people working the queue."""
+    def test_viewers_without_service_now_group_membership_are_not_alerted(self):
         d = wired([user('asha', [SD]), user('watcher', [SD], role='VIEWER')], ROWS)
         d.send_risk_alerts([ticket('INC_SD', SD)])
-        assert sorted(d.mailer.messages[0]['to']) == [
-            'asha@example.com', 'watcher@example.com']
+        assert d.mailer.messages[0]['to'] == ['asha@example.com']
+
+    def test_alerts_include_active_service_now_group_members(self):
+        d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS)
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'agent1', 'name': 'Agent One', 'email': 'agent1@kohler.com'},
+            {'user_name': 'agent2', 'name': 'Agent Two', 'email': 'agent2@kohler.com'},
+        ]
+
+        d.send_risk_alerts([ticket('INC_SD', SD)])
+
+        assert sorted(d.mailer.messages[0]['to']) == sorted([
+            'asha@example.com', 'agent1@kohler.com', 'agent2@kohler.com'])
+        assert d.mailer.messages[0]['cc'] == ['root@example.com']
+
+    def test_alert_recipient_sources_are_deduplicated(self):
+        config = {'mail.group_delivery': {
+            SD: {'selected_leads': ['lead-snow'], 'cognizant_emails': ''}}}
+        d = wired([user('asha', [SD])], ROWS, **config)
+        d.ctx.directory.selected_users['lead-snow'] = {
+            'user_name': 'lead-snow', 'name': 'Asha', 'email': 'asha@example.com'}
+        d.ctx.directory.members_by_group[SD] = [
+            {'user_name': 'asha', 'name': 'Asha', 'email': 'ASHA@example.com'}]
+
+        audience = d.audience_for_group(SD, include_group_members=True)
+
+        assert audience['to'] == ['asha@example.com']
+
+    def test_expired_cached_roster_is_used_during_service_now_outage(self):
+        d = wired([user('asha', [SD])], ROWS)
+        prior = [{'user_name': 'agent1', 'name': 'Agent One',
+                  'email': 'agent1@kohler.com'}]
+        d._group_member_cache[SD.lower()] = (time.monotonic() - 600, prior)
+        d.ctx.directory.fail_members = True
+
+        assert d._active_group_members(SD) == prior
 
     def test_administrators_are_copied(self):
         d = wired([user('asha', [SD]), user('root', [], role='ADMIN')], ROWS)

@@ -40,6 +40,7 @@
       {% if user.role == 'ADMIN' %}
       <a href="/accuracy" class="{{ 'active' if path.startswith('/accuracy') }}">Accuracy</a>
       <a href="/settings/weights" class="{{ 'active' if path.startswith('/settings') }}">Weights</a>
+      <a href="/admin/group-delivery" class="{{ 'active' if path.startswith('/admin/group-delivery') }}">Mail routing</a>
       <a href="/admin/role-requests" class="{{ 'active' if path.startswith('/admin/role-requests') }}">
         Access{% if pending_access_requests %}
         <span class="chip alert">{{ pending_access_requests }}</span>{% endif %}

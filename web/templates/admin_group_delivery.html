@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Group mail routing &middot; BacklogLens AI{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Assignment-group mail routing</h1>
+  <p>Choose additional ServiceNow leads and Cognizant recipients for each queue.</p>
+</div>
+
+{% if error %}<div class="banner"><div><strong>{{ error }}</strong></div></div>{% endif %}
+{% if saved %}<div class="banner good"><div><strong>{{ saved }}</strong></div></div>{% endif %}
+
+<div class="banner">
+  <div>Scoped portal leads receive their group digest automatically. Selected ServiceNow leads and Cognizant addresses are added to daily digests. Risk alerts also go to active ServiceNow group members. Administrators are copied on both.</div>
+</div>
+
+<form method="post" action="/admin/group-delivery" id="group-delivery-form">
+  {% for row in groups %}
+  <section class="card" style="margin-bottom:14px;">
+    <div class="card-head">
+      <h2>{{ row.group }}</h2>
+      <button class="btn small" type="submit"
+              formaction="/admin/group-delivery/reset" formmethod="post"
+              name="reset_group" value="{{ row.group }}">
+        Reset to conf.json
+      </button>
+    </div>
+    <div class="card-body">
+      <div class="field">
+        <label for="search-{{ row.index }}">Additional ServiceNow leads</label>
+        <input type="search" id="search-{{ row.index }}" autocomplete="off"
+               placeholder="Search by name or Kohler username"
+               data-user-search data-group-index="{{ row.index }}">
+        <div class="subtle">Search for active ServiceNow users, then add each lead for this group.</div>
+        <div class="user-results" data-user-results="{{ row.index }}" role="listbox"></div>
+        <div class="selected-users" data-selected-users="{{ row.index }}">
+          {% for person in row.lead_users %}
+          <span class="chip alt selected-user" data-username="{{ person.user_name }}">
+            {{ person.name or person.user_name }} <span class="subtle">({{ person.user_name }})</span>
+            <button type="button" class="linkish" data-remove-user aria-label="Remove {{ person.user_name }}">Remove</button>
+            <input type="hidden" name="lead_{{ row.index }}" value="{{ person.user_name }}">
+          </span>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="field" style="margin-top:16px;">
+        <label for="cognizant-{{ row.index }}">Cognizant email addresses</label>
+        <input type="text" id="cognizant-{{ row.index }}"
+               name="cognizant_{{ row.index }}" value="{{ row.cognizant_emails }}"
+               placeholder="lead.one@cognizant.com; lead.two@cognizant.com">
+        <div class="subtle">Semicolon-separated. These addresses receive the daily digest, not risk alerts.</div>
+      </div>
+    </div>
+  </section>
+  {% else %}
+  <div class="card"><div class="card-body">No assignment groups are configured.</div></div>
+  {% endfor %}
+
+  {% if groups %}<button class="btn primary" type="submit">Save mail recipients</button>{% endif %}
+</form>
+
+<p><a href="/admin/settings?section=queues">&larr; Assignment group settings</a></p>
+
+<script>
+(function () {
+  function addUser(index, user) {
+    var container = document.querySelector('[data-selected-users="' + index + '"]');
+    if (Array.prototype.some.call(container.querySelectorAll('[data-username]'), function (node) {
+      return node.dataset.username.toLowerCase() === user.user_name.toLowerCase();
+    })) { return; }
+
+    var chip = document.createElement('span');
+    chip.className = 'chip alt selected-user';
+    chip.dataset.username = user.user_name;
+
+    var label = document.createTextNode((user.name || user.user_name) + ' (' + user.user_name + ') ');
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'linkish';
+    remove.dataset.removeUser = '';
+    remove.setAttribute('aria-label', 'Remove ' + user.user_name);
+    remove.textContent = 'Remove';
+
+    var hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = 'lead_' + index;
+    hidden.value = user.user_name;
+
+    chip.appendChild(label);
+    chip.appendChild(remove);
+    chip.appendChild(hidden);
+    container.appendChild(chip);
+  }
+
+  document.addEventListener('click', function (event) {
+    var remove = event.target.closest('[data-remove-user]');
+    if (remove) {
+      remove.closest('[data-username]').remove();
+      return;
+    }
+
+    var result = event.target.closest('[data-add-user]');
+    if (result) {
+      addUser(result.dataset.groupIndex, JSON.parse(result.dataset.user));
+      result.closest('[data-user-results]').replaceChildren();
+    }
+  });
+
+  document.querySelectorAll('[data-user-search]').forEach(function (input) {
+    var timer;
+    input.addEventListener('input', function () {
+      window.clearTimeout(timer);
+      var query = input.value.trim();
+      var index = input.dataset.groupIndex;
+      var results = document.querySelector('[data-user-results="' + index + '"]');
+      if (query.length < 2) { results.replaceChildren(); return; }
+
+      timer = window.setTimeout(function () {
+        fetch('/admin/group-delivery/users?q=' + encodeURIComponent(query), {
+          headers: {'Accept': 'application/json'}
+        }).then(function (response) {
+          if (!response.ok) { throw new Error('User search unavailable'); }
+          return response.json();
+        }).then(function (users) {
+          results.replaceChildren();
+          users.forEach(function (user) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn small';
+            button.dataset.addUser = '';
+            button.dataset.groupIndex = index;
+            button.dataset.user = JSON.stringify(user);
+            button.textContent = (user.name || user.user_name) + ' (' + user.user_name + ')';
+            results.appendChild(button);
+          });
+          if (!users.length) { results.textContent = 'No active users found.'; }
+        }).catch(function () {
+          results.textContent = 'ServiceNow user search is unavailable.';
+        });
+      }, 250);
+    });
+  });
+})();
+</script>
+{% endblock %}

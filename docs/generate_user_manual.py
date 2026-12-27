@@ -869,10 +869,12 @@ g.table(['Role', 'Can see', 'Can do'], [
 g.p('Every account is scoped to one or more assignment groups, and sees only those groups on '
     'the board, in the agent rollup and in its email. Administrators are the exception: they '
     'see the whole estate, because deciding access requests across it is their job.')
-g.p('Email follows the same boundary. One message is sent per assignment group — the lead '
-    'digest to that group\'s leads, risk alerts to its leads and viewers, with the group named '
-    'in the subject and every administrator copied. If you lead three groups you will receive '
-    'three digests rather than one combined one, so each can be forwarded or filed on its own.')
+g.p('Email follows the same boundary. One message is sent per assignment group. Daily digests '
+    'go to scoped portal leads, configured ServiceNow leads and configured Cognizant addresses. '
+    'Risk alerts go to scoped leads and active members of that ServiceNow assignment group. '
+    'Every administrator is copied. If you lead three groups you will receive three digests '
+    'rather than one combined one, so each can be forwarded or filed on its own. Per-agent '
+    'digests are opt-in when run from the command line.')
 g.p('If your board is empty and the page says no assignment groups are in scope, your account '
     'has not been given any yet. Request access from your profile page.')
 

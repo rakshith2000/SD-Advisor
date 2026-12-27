@@ -1558,12 +1558,156 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         already is. Secrets are not in conf.json to begin with - they are in
         Vault - so this carries none.
         """
-        body = admin_settings.export_json(ctx.settings)
+        exported = json.loads(admin_settings.export_json(ctx.settings))
+        try:
+            delivery_overrides = ctx.db.retrieve('assignment_group_delivery')
+        except Exception:
+            log.exception('Could not include group mail overrides in config export')
+            delivery_overrides = []
+        group_delivery = exported.setdefault('mail', {}).setdefault('group_delivery', {})
+        for row in delivery_overrides:
+            selected = row.get('lead_usernames') or []
+            if isinstance(selected, (str, bytes)):
+                try:
+                    selected = json.loads(selected)
+                except (TypeError, ValueError):
+                    selected = []
+            group_delivery[row['assignment_group']] = {
+                'selected_leads': selected if isinstance(selected, list) else [],
+                'cognizant_emails': row.get('cognizant_emails') or '',
+            }
+        body = json.dumps(exported, indent=2, ensure_ascii=False) + '\n'
         log.info('%s exported the effective configuration', user['username'])
         return Response(
             content=body, media_type='application/json',
             headers={'Content-Disposition':
                      'attachment; filename="conf.effective.json"'})
+
+    @app.get('/admin/group-delivery', response_class=HTMLResponse)
+    def admin_group_delivery(request: Request, saved: str = '', error: str = '',
+                             user: Dict[str, Any] = Depends(require_admin)):
+        groups = ctx.assignment_groups_in_scope()
+        configured = ctx.settings.get('mail.group_delivery', {}) or {}
+        try:
+            overrides = ctx.db.retrieve('assignment_group_delivery')
+        except Exception:
+            log.exception('Could not load assignment-group mail settings')
+            overrides = []
+            error = error or 'Mail-routing table unavailable. Apply migration 013.'
+        override_by_group = {row['assignment_group']: row for row in overrides}
+
+        rows = []
+        for index, group in enumerate(groups):
+            defaults = configured.get(group, {}) if isinstance(configured, dict) else {}
+            selected = defaults.get('selected_leads', []) if isinstance(defaults, dict) else []
+            cognizant = defaults.get('cognizant_emails', '') if isinstance(defaults, dict) else ''
+            override = override_by_group.get(group)
+            if override:
+                selected = override.get('lead_usernames') or []
+                if isinstance(selected, (str, bytes)):
+                    try:
+                        selected = json.loads(selected)
+                    except (TypeError, ValueError):
+                        selected = []
+                cognizant = override.get('cognizant_emails') or ''
+            selected = selected if isinstance(selected, list) else []
+
+            users_by_name = {}
+            if selected:
+                try:
+                    users_by_name = ctx.directory.users_by_usernames(selected)
+                except Exception:
+                    log.exception('Could not resolve configured leads for %s', group)
+            lead_users = [
+                users_by_name.get(str(username).lower(), {
+                    'user_name': str(username), 'name': str(username), 'email': ''})
+                for username in selected
+            ]
+            rows.append({'index': index, 'group': group,
+                         'lead_users': lead_users,
+                         'cognizant_emails': str(cognizant or '')})
+
+        return render(request, 'admin_group_delivery.html', groups=rows,
+                      saved=saved, error=error)
+
+    @app.get('/admin/group-delivery/users')
+    def admin_group_delivery_users(q: str = Query('', max_length=100),
+                                   user: Dict[str, Any] = Depends(require_admin)):
+        try:
+            matches = ctx.directory.search_active_users(q, limit=30)
+        except Exception as exc:
+            log.exception('ServiceNow user search failed for group mail settings')
+            raise HTTPException(status_code=503,
+                                detail='ServiceNow user search is unavailable') from exc
+        return JSONResponse(matches)
+
+    @app.post('/admin/group-delivery')
+    async def admin_group_delivery_save(request: Request,
+                                        user: Dict[str, Any] = Depends(require_admin)):
+        form = await request.form()
+        groups = ctx.assignment_groups_in_scope()
+        pending = []
+        address_pattern = re.compile(r'[^@\s;]+@[^@\s;]+\.[^@\s;]+')
+
+        for index, group in enumerate(groups):
+            selected = list(dict.fromkeys(
+                str(value).strip() for value in form.getlist(f'lead_{index}')
+                if str(value).strip()))
+            addresses_raw = str(form.get(f'cognizant_{index}', '') or '').strip()
+            addresses = [part.strip() for part in addresses_raw.split(';') if part.strip()]
+            invalid = [address for address in addresses
+                       if not address_pattern.fullmatch(address)]
+            if invalid:
+                return RedirectResponse(
+                    f'/admin/group-delivery?error={quote("Invalid email address: " + invalid[0])}',
+                    status_code=303)
+
+            try:
+                resolved = ctx.directory.users_by_usernames(selected)
+            except Exception:
+                log.exception('Could not validate selected ServiceNow leads for %s', group)
+                return RedirectResponse(
+                    f'/admin/group-delivery?error={quote("ServiceNow user validation failed; no changes were saved.")}',
+                    status_code=303)
+            missing = [name for name in selected if name.lower() not in resolved]
+            if missing:
+                return RedirectResponse(
+                    f'/admin/group-delivery?error={quote("Selected ServiceNow user is inactive or unknown: " + missing[0])}',
+                    status_code=303)
+
+            pending.append((group, json.dumps(selected), ';'.join(addresses),
+                            user['username'], utc_now()))
+
+        if pending:
+            ctx.db.execute_many(
+                'INSERT INTO assignment_group_delivery '
+                '(assignment_group, lead_usernames, cognizant_emails, updated_by, updated_at) '
+                'VALUES (%s, %s, %s, %s, %s) '
+                'ON DUPLICATE KEY UPDATE lead_usernames=VALUES(lead_usernames), '
+                'cognizant_emails=VALUES(cognizant_emails), updated_by=VALUES(updated_by), '
+                'updated_at=VALUES(updated_at)', pending)
+
+        log.warning('%s updated assignment-group mail recipients for %d group(s)',
+                    user['username'], len(pending))
+        return RedirectResponse(
+            f'/admin/group-delivery?saved={quote("Mail recipients saved")}',
+            status_code=303)
+
+    @app.post('/admin/group-delivery/reset')
+    async def admin_group_delivery_reset(request: Request,
+                                         user: Dict[str, Any] = Depends(require_admin)):
+        form = await request.form()
+        group = str(form.get('reset_group', '')).strip()
+        if group not in ctx.assignment_groups_in_scope():
+            raise HTTPException(status_code=400, detail='Unknown assignment group')
+        ctx.db.delete('assignment_group_delivery', [
+            {'col': 'assignment_group', 'op': 'eq', 'val': group},
+        ])
+        log.warning('%s reset mail routing for %s to conf.json defaults',
+                    user['username'], group)
+        return RedirectResponse(
+            f'/admin/group-delivery?saved={quote(group + " reset to conf.json defaults")}',
+            status_code=303)
 
     # -----------------------------------------------------------------
     # user administration
