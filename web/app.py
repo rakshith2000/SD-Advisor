@@ -960,6 +960,11 @@ def create_app(config_path: Optional[str] = None) -> FastAPI:
         try:
             if ticket.get('sys_id'):
                 image_attachments = ctx.incidents.get_image_attachments(ticket['sys_id'])
+                creator_names = ctx.directory.full_names_for_usernames(
+                    [item.get('created_by', '') for item in image_attachments])
+                for item in image_attachments:
+                    item['created_by_name'] = creator_names.get(
+                        str(item.get('created_by') or '').strip().lower())
         except ServiceNowError:
             log.exception('Could not load image attachments for %s', number)
             image_attachments_error = True

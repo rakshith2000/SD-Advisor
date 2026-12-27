@@ -70,6 +70,32 @@ class DirectoryReader:
                  email or username, len(memberships), len(matched))
         return sorted(matched, key=str.lower)
 
+    def full_names_for_usernames(self, usernames: Sequence[str]) -> Dict[str, str]:
+        """Resolve ServiceNow login IDs to display names in one request."""
+        values = list(dict.fromkeys(
+            str(username).strip() for username in usernames if str(username).strip()))
+        if not values:
+            return {}
+
+        try:
+            rows = self.client.get_all('sys_user', {
+                'sysparm_query': 'user_nameIN' + ','.join(values),
+                'sysparm_fields': 'user_name,name',
+                'sysparm_display_value': DISPLAY_AND_VALUE,
+            }, max_records=len(values))
+        except Exception:
+            log.exception('ServiceNow user-name lookup failed for %d attachment actor(s)',
+                          len(values))
+            return {}
+
+        names = {}
+        for row in rows:
+            username = display_value(row.get('user_name')).strip().lower()
+            full_name = display_value(row.get('name')).strip()
+            if username and full_name:
+                names[username] = full_name
+        return names
+
     # -- internals ---------------------------------------------------------
 
     def _memberships(self, email: Optional[str] = None,

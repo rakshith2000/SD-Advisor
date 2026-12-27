@@ -67,6 +67,16 @@ class FakeClient:
         return self._respond(params)
 
 
+class FakeUserLookupClient:
+    def __init__(self, rows):
+        self.rows = rows
+        self.call = None
+
+    def get_all(self, table, params, max_records=None):
+        self.call = (table, params, max_records)
+        return list(self.rows)
+
+
 def membership(*names):
     return [{'group': reference(n), 'user': reference('Jane Doe')} for n in names]
 
@@ -84,6 +94,31 @@ class TestIntersection:
         assert reader.assignment_groups_for(
             email='jane@example.com', known_groups=TRACKED) == [
                 'Desktop Support', 'Service Desk']
+
+
+class TestUserFullNames:
+    def test_resolves_login_ids_and_deduplicates_them(self):
+        client = FakeUserLookupClient([{
+            'user_name': reference('ko20g06'),
+            'name': reference('Santiago Sisto'),
+        }])
+        reader = DirectoryReader(client)
+
+        names = reader.full_names_for_usernames(['ko20g06', ' ko20g06 '])
+
+        assert names == {'ko20g06': 'Santiago Sisto'}
+        table, params, limit = client.call
+        assert table == 'sys_user'
+        assert params['sysparm_query'] == 'user_nameINko20g06'
+        assert params['sysparm_fields'] == 'user_name,name'
+        assert limit == 1
+
+    def test_lookup_failure_returns_empty_mapping(self):
+        class BrokenClient:
+            def get_all(self, *args, **kwargs):
+                raise RuntimeError('ServiceNow unavailable')
+
+        assert DirectoryReader(BrokenClient()).full_names_for_usernames(['ko20g06']) == {}
 
     def test_matching_ignores_case_and_padding(self):
         reader = DirectoryReader(FakeClient(rows=membership('  service desk ')))

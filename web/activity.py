@@ -236,7 +236,7 @@ def merge_image_attachments(activity: Sequence[Dict[str, Any]],
     """Place image attachments in the activity stream by their creation time."""
     entries = list(activity)
     for image in attachments:
-        actor = image.get('created_by') or 'system'
+        actor = image.get('created_by_name') or image.get('created_by') or 'system'
         entries.append({
             'kind': 'image_attachment',
             'label': 'Image attachment',

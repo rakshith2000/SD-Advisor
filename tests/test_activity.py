@@ -214,6 +214,16 @@ class TestImageAttachmentOrdering:
         result = merge_image_attachments(events, attachments, limit=1)
         assert [entry['kind'] for entry in result] == ['image_attachment']
 
+    def test_attachment_displays_resolved_full_name(self):
+        result = merge_image_attachments([], [{
+            'sys_id': 'a' * 32,
+            'created_at': '2026-09-22 09:50:00',
+            'created_by': 'ko20g06',
+            'created_by_name': 'Santiago Sisto',
+        }])
+
+        assert result[0]['actor'] == 'Santiago Sisto'
+
 
 # ---------------------------------------------------------------------------
 # which fields appear at all
