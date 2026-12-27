@@ -106,7 +106,7 @@ class DirectoryReader:
         limit = max(1, min(int(limit), 100))
         rows = self.client.get('sys_user', {
             'sysparm_query': (f'active=true^nameLIKE{term}^ORactive=true'
-                              f'^user_nameLIKE{term}'),
+                              f'^user_nameLIKE{term}^ORnameLIKE{term}^ORemailLIKE{term}'),
             'sysparm_fields': 'user_name,name,email',
             'sysparm_display_value': DISPLAY_AND_VALUE,
             'sysparm_limit': limit,
